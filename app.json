@@ -1,7 +1,7 @@
 {
   "expo": {
     "version": "2.1.4",
-    "name": "LNReader",
+    "name": "LNReader Sync",
     "slug": "LNReader",
     "scheme": "lnreader",
     "icon": "./assets/native/ic_launcher.png",
@@ -56,7 +56,7 @@
     ],
     "android": {
       "versionCode": 4196356,
-      "package": "com.rajarsheechatterjee.LNReader",
+      "package": "com.rajarsheechatterjee.LNReader.sync",
       "adaptiveIcon": {
         "foregroundImage": "./assets/native/ic_launcher_foreground.png",
         "backgroundImage": "./assets/native/ic_launcher_background.png",

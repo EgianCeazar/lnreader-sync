@@ -1,0 +1,5 @@
+{
+  "_comment": "Copy to google-client.json and fill in the Desktop OAuth client from your Google Cloud project (see GOOGLE_SETUP.md). google-client.json is not committed.",
+  "clientId": "",
+  "clientSecret": ""
+}

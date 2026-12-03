@@ -4,6 +4,7 @@ import { useBoolean } from '@hooks';
 import { BackupSettingsScreenProps } from '@navigators/types';
 import GoogleDriveModal from './Components/GoogleDriveModal';
 import SelfHostModal from './Components/SelfHostModal';
+import SyncSection from './Components/SyncSection';
 import {
   backgroundTasks,
   configureAutomaticBackups,
@@ -157,6 +158,7 @@ const BackupSettings = ({ navigation }: BackupSettingsScreenProps) => {
       />
       <ScrollView style={styles.paddingBottom}>
         <List.Section>
+          <SyncSection theme={theme} />
           <List.SubHeader theme={theme}>
             {getString('backupScreen.remoteBackup')}
           </List.SubHeader>

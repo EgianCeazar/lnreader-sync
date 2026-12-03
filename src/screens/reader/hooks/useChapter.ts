@@ -25,6 +25,7 @@ import {
   useState,
 } from 'react';
 import { sanitizeChapterText } from '../utils/sanitizeChapterText';
+import { requestSyncSoon } from '@services/sync';
 import { markChapterRequest } from '../utils/readerShell';
 import { parseChapterNumber } from '@utils/parseChapterNumber';
 import WebView from 'react-native-webview';
@@ -500,6 +501,8 @@ export default function useChapter(
   );
 
   const markedReadRef = useRef<number | undefined>(undefined);
+  // Closing the reader sends the reading position to the other devices.
+  useEffect(() => () => requestSyncSoon(), []);
   /**
    * `chapterId` names the chapter the progress belongs to, which is not
    * necessarily the current one: infinite scrolling reports a chapter as read
@@ -536,6 +539,7 @@ export default function useChapter(
         markedReadRef.current = target.id;
         markChapterRead(target.id);
         updateTracker(target.name);
+        requestSyncSoon();
       }
     },
     [incognitoMode, markChapterRead, updateChapterProgress, updateTracker],

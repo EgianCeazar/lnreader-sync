@@ -21,6 +21,7 @@ import {
   fetchPage as defaultFetchPage,
 } from '@services/plugin/fetch';
 import { getString as defaultGetString } from '@i18n/translations';
+import { fillSyncStub, isSyncStub } from '@services/sync/stubs';
 import { BatchInfo, CHAPTER_BATCH_SIZE } from '../types';
 
 export interface ChapterLoadResult {
@@ -140,6 +141,10 @@ export const createBootstrapService = (
       if (!tmpNovel) {
         return;
       }
+    } else if (await isSyncStub(tmpNovel.id)) {
+      // LNReader Sync: a novel first seen through sync is fetched once here.
+      await fillSyncStub(tmpNovel).catch(() => {});
+      tmpNovel = deps.getNovelByPath(novelPath, pluginId) ?? tmpNovel;
     }
 
     return tmpNovel;

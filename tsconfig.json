@@ -4,6 +4,7 @@
   "exclude": [
     "**/node_modules",
     "**/Pods",
+    "desktop",
     "babel.config.js",
     "metro.config.js"
   ],

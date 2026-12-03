@@ -1,3 +1,21 @@
+> ## LNReader Sync (this fork)
+>
+> This fork adds **automatic two-way sync** between LNReader on Android and a
+> **Windows PC app** (LNReader Desktop, in [`desktop/`](desktop/)). Library,
+> read chapters, reading progress, bookmarks, categories and installed
+> extensions sync through a hidden app folder in **your own Google Drive**;
+> nothing goes to any other server.
+>
+> - **Download:** the Android APK is on the [Releases](../../releases) page. It installs
+>   next to the official LNReader as "LNReader Sync".
+> - **Use it:** open the app, tap **Sign in with Google** when asked (or Settings →
+>   Backup → Turn on sync on the phone, Settings → Sync on the PC). Use the same
+>   Google account on both.
+> - [Privacy policy](PRIVACY.md) · [Build the Android app](BUILD_ANDROID.md) ·
+>   [Google Cloud setup (for developers)](GOOGLE_SETUP.md)
+>
+> Not affiliated with the LNReader team. Everything below is the original LNReader README.
+
 <p align="center">
   <a href="https://lnreader.app">
     <img src="./.github/readme-images/icon_new.png" align="center" width="128" />

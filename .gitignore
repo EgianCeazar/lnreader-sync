@@ -114,3 +114,11 @@ release-artifacts/
 !plugins/android/
 ios/
 !modules/**/ios/
+
+# LNReader Sync
+desktop/out/
+desktop/dist/
+desktop/tests/out/
+desktop/src/main/sync/google-client.json
+keys/
+*.apk

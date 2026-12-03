@@ -59,3 +59,39 @@ androidComponents {
         }
     }
 }
+
+// LNReader Sync: sign release builds with the private key in
+// <lnreader-sync>/keys (kept outside git) when it exists. Its SHA-1 is the one
+// registered for the Android OAuth client, so only these builds can use it.
+def syncKeystorePropsFile = rootProject.file("../../keys/keystore.properties")
+if (syncKeystorePropsFile.exists()) {
+    def syncKeystoreProps = new Properties()
+    syncKeystorePropsFile.withInputStream { syncKeystoreProps.load(it) }
+    android {
+        signingConfigs {
+            syncRelease {
+                storeFile file(syncKeystoreProps["storeFile"])
+                storePassword syncKeystoreProps["storePassword"]
+                keyAlias syncKeystoreProps["keyAlias"]
+                keyPassword syncKeystoreProps["keyPassword"]
+            }
+        }
+        buildTypes {
+            release {
+                signingConfig signingConfigs.syncRelease
+            }
+        }
+    }
+}
+
+// Windows: kapt runs in a separate worker process that can start without
+// TEMP/TMP, so Java falls back to C:\Windows as its temp folder and Room's
+// annotation processor fails to unpack SQLite there. Give the workers an
+// explicit temp folder.
+def kaptTmpDir = System.getenv("TEMP") ?: System.getenv("TMP") ?: System.getProperty("java.io.tmpdir")
+rootProject.allprojects { p ->
+    p.tasks.matching { it.class.name.startsWith("org.jetbrains.kotlin.gradle.internal.KaptWithoutKotlincTask") }.configureEach { t ->
+        t.kaptProcessJvmArgs.add("-Djava.io.tmpdir=" + kaptTmpDir)
+        t.kaptProcessJvmArgs.add("-Dorg.sqlite.tmpdir=" + kaptTmpDir)
+    }
+}

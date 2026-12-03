@@ -20,6 +20,7 @@ import {
 } from './queryStrings/triggers';
 import { useEffect, useReducer } from 'react';
 import { getErrorChainMessages } from '@utils/error';
+import { createSyncTables } from '@services/sync/schema';
 
 class MyLogger implements Logger {
   logQuery(_query: string, _params: unknown[]): void {
@@ -353,6 +354,7 @@ const createDbTriggers = (executor: SqlExecutor) => {
 export const runDatabaseBootstrap = (executor: SqlExecutor) => {
   createDbTriggers(executor);
   populateDatabase(executor);
+  createSyncTables(executor);
 };
 
 let initialization: Promise<void> | undefined;

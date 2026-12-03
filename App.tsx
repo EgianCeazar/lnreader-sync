@@ -18,6 +18,7 @@ import HiddenWebViewHost from '@components/HiddenWebViewHost';
 
 import Main from './src/navigators/Main';
 import { useInitDatabase } from '@database/db';
+import { useDesktopSync } from '@services/sync';
 import { useInitializeAppServices } from '@hooks/common/useInitializeAppServices';
 import { opSqliteAdapter } from './src/rozenite/opSqliteAdapter';
 import { useRozeniteSqlitePlugin } from '@rozenite/sqlite-plugin';
@@ -78,6 +79,7 @@ const Application = () => {
   const { success: databaseReady, error: databaseError } = useInitDatabase();
   const { ready: servicesReady, error: servicesError } =
     useInitializeAppServices(Boolean(databaseReady));
+  useDesktopSync(Boolean(databaseReady && servicesReady));
 
   // On success the splash stays up until the library has loaded (see
   // `HideSplashWhenLibraryReady`), so the first frame shown is the real one.

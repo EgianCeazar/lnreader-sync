@@ -21,6 +21,7 @@ module.exports = defineConfig([
     'dist/**',
     'coverage/**',
     'assets/**',
+    'desktop/**',
   ]),
   expoConfig,
   ...compat
