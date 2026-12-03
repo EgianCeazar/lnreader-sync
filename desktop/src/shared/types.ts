@@ -297,6 +297,8 @@ declare global {
       onTasksChanged(cb: (tasks: Task[]) => void): () => void;
       /** New chapters arrived from a library update. */
       onLibraryUpdated(cb: () => void): () => void;
+      /** Chapters finished downloading (sent per chapter during a batch). */
+      onChaptersDownloaded(cb: (chapterIds: number[]) => void): () => void;
     };
   }
 }

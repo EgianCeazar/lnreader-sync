@@ -250,8 +250,10 @@ class ChapterListAdapter(
     row.bindDownloadState(
       when {
         isLocal -> ChapterRowView.DownloadState.HIDDEN
-        model.isDownloading(chapter.id.toInt()) -> ChapterRowView.DownloadState.DOWNLOADING
+        // A batch lists every chapter as downloading until it ends, so a
+        // finished chapter must show as downloaded first.
         chapter.downloaded -> ChapterRowView.DownloadState.DOWNLOADED
+        model.isDownloading(chapter.id.toInt()) -> ChapterRowView.DownloadState.DOWNLOADING
         else -> ChapterRowView.DownloadState.DOWNLOAD
       },
     )

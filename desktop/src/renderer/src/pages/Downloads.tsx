@@ -31,6 +31,17 @@ export function DownloadsPage({
     load();
   }, [load]);
   useDataChanged(load);
+  // Refresh counts during a batch, at most about once a second.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = window.api.onChaptersDownloaded(() => {
+      if (!timer) timer = setTimeout(() => ((timer = undefined), load()), 1000);
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [load]);
 
   const total = (groups ?? []).reduce((n, g) => n + g.chapters, 0);
 

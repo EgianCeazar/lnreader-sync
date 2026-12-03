@@ -151,8 +151,9 @@ class GroupedChapterListAdapter(
 
   private fun bindDownload(row: ChapterRowView, item: GroupedChapterRow) {
     row.bindDownloadState(when {
-      item.key in downloadingKeys -> ChapterRowView.DownloadState.DOWNLOADING
+      // Finished chapters show as downloaded even while their batch runs.
       item.downloaded == true -> ChapterRowView.DownloadState.DOWNLOADED
+      item.key in downloadingKeys -> ChapterRowView.DownloadState.DOWNLOADING
       else -> ChapterRowView.DownloadState.DOWNLOAD
     })
   }

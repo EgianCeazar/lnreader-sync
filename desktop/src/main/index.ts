@@ -168,6 +168,8 @@ app.whenReady().then(() => {
         if (!chapter || chapter.isDownloaded) continue;
         const r = await library.downloadChapters([id]);
         failed += r.failed;
+        // Let open screens tick this chapter now, not when the batch ends.
+        if (r.ok) send('downloads:changed', [id]);
         const cooldown = settings.get().downloadCooldown;
         if (cooldown > 0 && i < pending.length - 1)
           await sleep(cooldown * 1000);

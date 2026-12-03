@@ -83,6 +83,20 @@ export function NovelPage(props: {
     if (novel) loadChapters(novel.id);
   });
 
+  // Tick chapters off one by one while a download batch is running.
+  useEffect(
+    () =>
+      window.api.onChaptersDownloaded(ids => {
+        const done = new Set(ids);
+        setChapters(list =>
+          list.some(c => done.has(c.id) && !c.isDownloaded)
+            ? list.map(c => (done.has(c.id) ? { ...c, isDownloaded: true } : c))
+            : list,
+        );
+      }),
+    [],
+  );
+
   const run = async (label: string, fn: () => Promise<unknown>) => {
     setStatus(label);
     try {
@@ -554,11 +568,14 @@ export function NovelPage(props: {
               </div>
               <span className="ch-actions">
                 {c.isDownloaded ? (
-                  <Icon
-                    name="check"
+                  <IconButton
+                    icon="check"
+                    title="Downloaded (click to delete the download)"
                     size={18}
-                    title="Downloaded"
-                    className="muted"
+                    onClick={e => {
+                      e.stopPropagation();
+                      deleteDownloads([c.id]);
+                    }}
                   />
                 ) : (
                   <IconButton

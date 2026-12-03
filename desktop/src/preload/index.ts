@@ -93,4 +93,5 @@ contextBridge.exposeInMainWorld('api', {
   onSyncApplied: subscribe('sync:applied'),
   onTasksChanged: subscribe('tasks:changed'),
   onLibraryUpdated: subscribe('library:updated'),
+  onChaptersDownloaded: subscribe('downloads:changed'),
 });
