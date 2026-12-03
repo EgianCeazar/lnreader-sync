@@ -219,6 +219,10 @@ export class SyncManager {
       const r = await this.sync.sync(this.transport(), quick);
       this.lastError = null;
       if (r.appliedFields > 0) this.onApplied(r);
+      // Changes made while this sync ran missed it (a sync in progress is
+      // shared, not repeated): send them now rather than at the next timer.
+      if (this.sync.status().pending > 0 && !this.debounce)
+        this.schedule(CHANGE_DEBOUNCE_MS);
       return r;
     } catch (e) {
       this.lastError = e instanceof Error ? e.message : String(e);

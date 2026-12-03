@@ -686,6 +686,40 @@ function LibrarySettings() {
           checked={s.autoDownloadNew}
           onChange={autoDownloadNew => update({ autoDownloadNew })}
         />
+        <SwitchRow
+          label="Download ahead while reading"
+          desc="When you open a chapter, the next ones are downloaded in the background"
+          checked={s.downloadAhead}
+          onChange={downloadAhead => update({ downloadAhead })}
+        />
+        {s.downloadAhead && (
+          <>
+            <SliderRow
+              label="Chapters to keep ahead"
+              value={s.downloadAheadCount}
+              min={1}
+              max={50}
+              step={1}
+              format={v => (v === 1 ? '1 chapter' : v + ' chapters')}
+              onChange={downloadAheadCount => update({ downloadAheadCount })}
+            />
+            <SwitchRow
+              label="Only novels in the library"
+              desc="Don't download ahead for novels you're just trying out"
+              checked={s.downloadAheadLibraryOnly}
+              onChange={downloadAheadLibraryOnly =>
+                update({ downloadAheadLibraryOnly })
+              }
+            />
+            <SwitchRow
+              label="Skip chapters already read"
+              checked={s.downloadAheadSkipRead}
+              onChange={downloadAheadSkipRead =>
+                update({ downloadAheadSkipRead })
+              }
+            />
+          </>
+        )}
         <SliderRow
           label="Chapter download cooldown"
           desc="Wait between downloads; very short waits can get you rate-limited by sites"
@@ -1086,6 +1120,11 @@ function Advanced() {
         <Row
           label="Open data folder"
           onClick={() => window.api.openDataFolder()}
+        />
+        <Row
+          label="Open error log"
+          desc="logs/main.log: send it along when reporting a problem"
+          onClick={() => window.api.openLogFolder()}
         />
       </Section>
     </>

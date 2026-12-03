@@ -165,6 +165,12 @@ export function ReaderSettingsBody({ tab }: { tab: ReaderTab }) {
           onChange={tapToTurn => updateReader({ tapToTurn })}
         />
         <SwitchRow
+          label="Scroll on into the next chapter"
+          desc="At the end of a chapter, keep scrolling to open the next one"
+          checked={r.scrollToNext}
+          onChange={scrollToNext => updateReader({ scrollToNext })}
+        />
+        <SwitchRow
           label="Hide bars while reading"
           desc="Move the mouse to show them again"
           checked={r.autoHideBars}

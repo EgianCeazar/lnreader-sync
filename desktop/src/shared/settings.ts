@@ -89,6 +89,8 @@ export interface ReaderSettings {
   pageMode: 'scroll' | 'pages';
   /** Click the left/right edge of the text to go back/forward a screen. */
   tapToTurn: boolean;
+  /** At the end of a chapter, scrolling on opens the next one. */
+  scrollToNext: boolean;
   autoHideBars: boolean;
   showProgress: boolean;
   showClock: boolean;
@@ -144,6 +146,11 @@ export interface AppSettings {
   updateExcludeCategories: number[];
   autoDownloadNew: boolean;
   downloadCooldown: number;
+  /** While reading, keep the next chapters downloaded. */
+  downloadAhead: boolean;
+  downloadAheadCount: number;
+  downloadAheadLibraryOnly: boolean;
+  downloadAheadSkipRead: boolean;
   lastLibraryUpdate: string | null;
 
   // Novel
@@ -182,6 +189,7 @@ export const DEFAULT_READER: ReaderSettings = {
   fg: '#cccccc',
   pageMode: 'scroll',
   tapToTurn: false,
+  scrollToNext: true,
   autoHideBars: false,
   showProgress: true,
   showClock: false,
@@ -231,6 +239,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   updateExcludeCategories: [],
   autoDownloadNew: false,
   downloadCooldown: 1,
+  downloadAhead: false,
+  downloadAheadCount: 5,
+  downloadAheadLibraryOnly: true,
+  downloadAheadSkipRead: true,
   lastLibraryUpdate: null,
 
   chapterSortDesc: false,

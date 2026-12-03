@@ -105,7 +105,8 @@ export class BackgroundTaskQueue {
     }
   };
 
-  private enqueueSilently = (tasks: BackgroundTask | BackgroundTask[]) => {
+  /** Like enqueue, without the "added to queue" toast. */
+  enqueueSilently = (tasks: BackgroundTask | BackgroundTask[]) => {
     for (const task of Array.isArray(tasks) ? tasks : [tasks]) {
       this.enqueueOne(task, false).catch(() => undefined);
     }

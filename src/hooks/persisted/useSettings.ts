@@ -27,6 +27,9 @@ export const APP_SETTINGS = 'APP_SETTINGS';
  */
 export const DEFAULT_CHAPTER_DOWNLOAD_COOLDOWN_MS = 1000;
 
+/** Chapters queued after the open one when download-ahead is on. */
+export const DEFAULT_DOWNLOAD_AHEAD_COUNT = 5;
+
 /**
  * Resolve the cooldown without subscribing to changes. Safe to call from
  * background services and the headless task runner.
@@ -108,6 +111,14 @@ export interface AppSettings {
 
   /** Cooldown between sequential chapter downloads in milliseconds. */
   chapterDownloadCooldownMs?: number;
+  /** While reading, queue the next few chapters for download. */
+  downloadAhead?: boolean;
+  /** How many chapters after the open one (1-50). */
+  downloadAheadCount?: number;
+  /** Only for novels in the library. */
+  downloadAheadLibraryOnly?: boolean;
+  /** Skip chapters that are already read. */
+  downloadAheadSkipRead?: boolean;
 
   /**
    * Novel settings

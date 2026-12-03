@@ -64,6 +64,7 @@ const methods = [
   'reindexDatabase',
   'clearWebData',
   'openDataFolder',
+  'openLogFolder',
   'getAppInfo',
   'openExternal',
 ] as const;

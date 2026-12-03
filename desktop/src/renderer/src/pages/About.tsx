@@ -32,6 +32,12 @@ export function AboutPage({ back }: { back?: () => void }) {
           desc={info.data?.dataDir}
           onClick={() => window.api.openDataFolder()}
         />
+        <Row
+          icon="about"
+          label="Error log"
+          desc="Send logs/main.log when reporting a problem"
+          onClick={() => window.api.openLogFolder()}
+        />
       </Section>
       <Section>
         <Row

@@ -26,6 +26,7 @@ import {
 } from 'react';
 import { sanitizeChapterText } from '../utils/sanitizeChapterText';
 import { requestSyncSoon } from '@services/sync';
+import { downloadAhead } from '@services/download/downloadAhead';
 import { markChapterRequest } from '../utils/readerShell';
 import { parseChapterNumber } from '@utils/parseChapterNumber';
 import WebView from 'react-native-webview';
@@ -503,6 +504,15 @@ export default function useChapter(
   const markedReadRef = useRef<number | undefined>(undefined);
   // Closing the reader sends the reading position to the other devices.
   useEffect(() => () => requestSyncSoon(), []);
+
+  const downloadedAheadOfRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (downloadedAheadOfRef.current === chapter.id) return;
+    downloadedAheadOfRef.current = chapter.id;
+    downloadAhead(novel, chapter, excludedScanlatorsRef.current).catch(
+      () => undefined,
+    );
+  }, [chapter, novel]);
   /**
    * `chapterId` names the chapter the progress belongs to, which is not
    * necessarily the current one: infinite scrolling reports a chapter as read

@@ -12,6 +12,10 @@ import { IconButton } from '../ui';
 
 /** Auto-scroll / read-aloud carry on into the next chapter. */
 const CONTINUE_KEY = 'reader:continue';
+/** How far to scroll past the end of a chapter to open the next one. */
+const PULL_PX = 500;
+/** Scrolling that arrives at the end (momentum) doesn't count for this long. */
+const PULL_GRACE_MS = 400;
 
 export function ReaderPage({
   chapterId,
@@ -33,9 +37,13 @@ export function ReaderPage({
   const [speaking, setSpeaking] = useState(false);
   const [fullscreen, setFullscreen] = useState(!!document.fullscreenElement);
   const [clock, setClock] = useState(() => new Date());
+  /** 0-1: how far past the end the reader has scrolled. */
+  const [pull, setPull] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const article = useRef<HTMLDivElement>(null);
   const lastSaved = useRef(-1);
+  /** Position at the last scroll event, saved when leaving the chapter. */
+  const lastSeen = useRef<number | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -70,6 +78,7 @@ export function ReaderPage({
   useEffect(() => {
     if (!content || resumed.current) return;
     resumed.current = true;
+    lastSeen.current = null;
     const el = scroller.current;
     const p = content.chapter.progress ?? 0;
     if (el && p > 0 && p < 97)
@@ -98,7 +107,7 @@ export function ReaderPage({
       if (content) {
         // Leaving a chapter is when the other device wants to know.
         window.api
-          .saveProgress(chapterId, currentPercent())
+          .saveProgress(chapterId, lastSeen.current ?? currentPercent())
           .finally(() => window.api.syncSoon())
           .catch(() => {});
       }
@@ -212,6 +221,51 @@ export function ReaderPage({
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   }, [r.pageMode, page]);
+
+  // Scroll mode: scrolling on at the end of a chapter opens the next one.
+  const pullEnabled =
+    r.pageMode === 'scroll' && r.scrollToNext && !!content?.nextId;
+  useEffect(() => {
+    setPull(0);
+    const el = scroller.current;
+    if (!el || !pullEnabled || !content?.nextId) return;
+    const nextId = content.nextId;
+    let amount = 0;
+    let endSince = 0;
+    let reset: ReturnType<typeof setTimeout> | undefined;
+    const clear = () => {
+      amount = 0;
+      setPull(0);
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return;
+      const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+      if (!atEnd || e.deltaY <= 0) {
+        endSince = 0;
+        if (amount) clear();
+        return;
+      }
+      if (!endSince) endSince = Date.now();
+      if (Date.now() - endSince < PULL_GRACE_MS) return;
+      amount +=
+        e.deltaMode === 1
+          ? e.deltaY * 40
+          : e.deltaMode === 2
+          ? e.deltaY * el.clientHeight
+          : e.deltaY;
+      clearTimeout(reset);
+      reset = setTimeout(clear, 800);
+      if (amount >= PULL_PX) {
+        amount = 0;
+        goTo(nextId);
+      } else setPull(amount / PULL_PX);
+    };
+    el.addEventListener('wheel', onWheel, { passive: true });
+    return () => {
+      clearTimeout(reset);
+      el.removeEventListener('wheel', onWheel);
+    };
+  }, [pullEnabled, content, goTo]);
 
   // Auto-scroll.
   useEffect(() => {
@@ -395,7 +449,11 @@ export function ReaderPage({
         <div
           className="reader-scroll"
           ref={scroller}
-          onScroll={() => setProgress(currentPercent())}
+          onScroll={() => {
+            const p = currentPercent();
+            lastSeen.current = p;
+            setProgress(p);
+          }}
           onClick={onTextClick}
         >
           {error && (
@@ -410,7 +468,9 @@ export function ReaderPage({
           )}
           {content && (
             <article className="chapter-text" ref={article}>
-              {content.customCSS && <style>{content.customCSS}</style>}
+              {content.customCSS && (
+                <style>{scopeCss(content.customCSS)}</style>
+              )}
               {r.customCSS && <style>{scopeCss(r.customCSS)}</style>}
               <h2 className="chapter-heading">{content.chapter.name}</h2>
               <div dangerouslySetInnerHTML={{ __html: html }} />
@@ -430,6 +490,21 @@ export function ReaderPage({
                   Next chapter
                 </button>
               </div>
+              {pullEnabled && (
+                <div
+                  className={'pull-next' + (pull > 0 ? ' pulling' : '')}
+                  style={{ '--pull': pull } as React.CSSProperties}
+                >
+                  <div className="pull-next-bar">
+                    <span />
+                  </div>
+                  <span>
+                    {pull > 0
+                      ? 'Keep scrolling for the next chapter'
+                      : 'Scroll down to continue to the next chapter'}
+                  </span>
+                </div>
+              )}
             </article>
           )}
         </div>

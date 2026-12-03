@@ -73,7 +73,7 @@ export class Library {
   ): Promise<Novel> {
     const known = this.db.findNovel(pluginId, path);
     const hadChapters = !!known && this.db.getChapters(known.id).length > 0;
-    const plugin = this.plugins.get(pluginId);
+    const plugin = await this.plugins.get(pluginId);
     const source = await plugin.parseNovel(path);
     let chapters: SourceChapter[] = source.chapters ?? [];
     const totalPages = source.totalPages ?? 0;
@@ -142,7 +142,11 @@ export class Library {
     const file = this.chapterFile(novel.pluginId, novel.id, chapter.id);
     let html: string;
     if (existsSync(file)) {
-      html = readFileSync(file, 'utf8');
+      // Saved before <style> was stripped on download (v0.2.1 and older).
+      html = readFileSync(file, 'utf8').replace(
+        /<style[\s\S]*?<\/style\s*>/gi,
+        '',
+      );
     } else {
       html = await this.download(novel, chapter.id, chapter.path);
     }
@@ -193,11 +197,11 @@ export class Library {
     chapterId: number,
     path: string,
   ): Promise<string> {
-    const plugin = this.plugins.get(novel.pluginId);
+    const plugin = await this.plugins.get(novel.pluginId);
     const raw = await plugin.parseChapter(path);
     if (!raw || !raw.trim())
       throw new Error('The source returned an empty chapter.');
-    const base = this.plugins.resolveUrl(novel.pluginId, path, false);
+    const base = await this.plugins.resolveUrl(novel.pluginId, path, false);
     const html = sanitizeChapter(raw, base, novel.pluginId);
     const file = this.chapterFile(novel.pluginId, novel.id, chapterId);
     mkdirSync(join(file, '..'), { recursive: true });
@@ -221,7 +225,10 @@ export function sanitizeChapter(
   pluginId: string,
 ): string {
   const $ = load(html, null, false);
-  $('script, iframe, object, embed, link, meta, base, form, noscript').remove();
+  // <style> blocks would restyle the whole app window, not just the chapter.
+  $(
+    'script, style, iframe, object, embed, link, meta, base, form, noscript',
+  ).remove();
   $('*').each((_, el) => {
     if (el.type !== 'tag') return;
     for (const attr of Object.keys(el.attribs)) {

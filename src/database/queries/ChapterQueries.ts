@@ -940,6 +940,44 @@ export const getNextChapter = async (
     .get();
 };
 
+/** The chapters after the given one, in reading order. */
+export const getNextChapters = async (
+  novelId: number,
+  chapterPosition: number,
+  page: string,
+  limit: number,
+  options: { skipRead: boolean; excludedScanlators?: string[] },
+) => {
+  const conditions = [
+    eq(chapterSchema.novelId, novelId),
+    or(
+      and(
+        eq(chapterSchema.page, castInt(page)),
+        gt(chapterSchema.position, castInt(chapterPosition)),
+      ),
+      gt(chapterSchema.page, castInt(page)),
+    ),
+    options.skipRead ? eq(chapterSchema.unread, true) : undefined,
+    scanlatorFilterToSQL(options.excludedScanlators),
+  ].filter(Boolean) as any[];
+
+  return dbManager
+    .select({
+      id: chapterSchema.id,
+      name: chapterSchema.name,
+      isDownloaded: chapterSchema.isDownloaded,
+    })
+    .from(chapterSchema)
+    .where(and(...conditions))
+    .orderBy(
+      asc(castInt(chapterSchema.page)),
+      asc(castInt(chapterSchema.position)),
+      asc(chapterSchema.id),
+    )
+    .limit(limit)
+    .all();
+};
+
 const getReadDownloadedChapters = async () =>
   dbManager
     .select({

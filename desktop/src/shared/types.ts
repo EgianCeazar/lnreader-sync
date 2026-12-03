@@ -260,6 +260,8 @@ export interface Api {
   reindexDatabase(): Promise<void>;
   clearWebData(): Promise<void>;
   openDataFolder(): Promise<void>;
+  /** Opens the folder with the error log (logs/main.log). */
+  openLogFolder(): Promise<void>;
   getAppInfo(): Promise<AppInfo>;
   openExternal(url: string): Promise<void>;
 

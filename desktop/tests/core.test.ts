@@ -2,19 +2,44 @@
 //  1. database merge rules
 //  2. a real plugin from the official repository: install, browse, novel, chapter
 //  3. backup export → import round trip (into a fresh database)
-// Needs network access for step 2. Run with `npm test`.
+//  4. the plugin sandbox: no Node.js access, unsafe plugin ids refused
+// Needs network access for step 2. Runs inside Electron (plugins need the
+// sandbox page) after `npm run build`; use `npm test`.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { app } from 'electron';
 import { Db, DEFAULT_REPOSITORY } from '../src/main/db';
 import { PluginManager } from '../src/main/plugins/manager';
+import { PluginHost } from '../src/main/plugins/host';
 import { initUserAgent } from '../src/main/plugins/fetch';
 import { store } from '../src/main/plugins/storage';
 import { Library } from '../src/main/library';
 import { exportBackup, importBackup } from '../src/main/backup';
 
 const PLUGIN_ID = process.env.TEST_PLUGIN ?? 'novelbin';
+
+// The built sandbox page, from `npm run build` (this file runs from tests/out).
+const OUT = join(__dirname, '..', '..', 'out');
+const sandbox = () =>
+  new PluginHost({
+    page: join(OUT, 'renderer', 'pluginHost.html'),
+    preload: join(OUT, 'preload', 'pluginHost.js'),
+  });
+
+/** A plugin that tries to break out of the sandbox. */
+const PROBE = `exports.default = {
+  id: 'probe', name: 'Probe', site: 'https://example.com', version: '1',
+  async parseNovel() {
+    let fs = 'blocked';
+    try { require('fs'); fs = 'loaded'; } catch (e) {}
+    return {
+      name: [typeof process, typeof globalThis.require, typeof module.require, fs].join(','),
+      path: '/', chapters: [],
+    };
+  },
+};`;
 
 async function main() {
   const dir = mkdtempSync(join(tmpdir(), 'lnr-test-'));
@@ -74,14 +99,14 @@ async function main() {
     // ---------- 2. real plugin ----------
     step(`plugin "${PLUGIN_ID}" from ${DEFAULT_REPOSITORY}`);
     const db2 = new Db(join(dir, 'b.db'));
-    const plugins = new PluginManager(join(dir, 'plugins'));
+    const plugins = new PluginManager(join(dir, 'plugins'), sandbox());
     const repo = await plugins.fetchRepositories([DEFAULT_REPOSITORY]);
     console.log(`  repository lists ${repo.plugins.length} plugins`);
     assert.ok(repo.plugins.length > 50);
     const item = repo.plugins.find(p => p.id === PLUGIN_ID);
     assert.ok(item, `plugin ${PLUGIN_ID} not in repository`);
     await plugins.install(item);
-    const plugin = plugins.get(PLUGIN_ID);
+    const plugin = await plugins.get(PLUGIN_ID);
     console.log(`  installed ${plugin.name} v${plugin.version}`);
 
     const popular = await plugin.popularNovels(1, {
@@ -137,7 +162,7 @@ async function main() {
     );
 
     const db3 = new Db(join(dir, 'c.db'));
-    const plugins3 = new PluginManager(join(dir, 'plugins3'));
+    const plugins3 = new PluginManager(join(dir, 'plugins3'), sandbox());
     const lib3 = new Library(db3, plugins3, join(dir, 'novels3'));
     const res = await importBackup(zip, db3, lib3, plugins3);
     console.log('  import result:', JSON.stringify(res));
@@ -157,13 +182,38 @@ async function main() {
     db2.close();
     db3.close();
 
+    // ---------- 4. sandbox ----------
+    step('plugins cannot reach Node.js or the file system');
+    const probe = await plugins.host.load('probe', PROBE);
+    assert.equal(probe.id, 'probe');
+    const seen = await plugins.host.call<{ name: string }>(
+      'probe',
+      'parseNovel',
+      ['/'],
+    );
+    console.log('  process, require, module.require, fs →', seen.name);
+    assert.equal(seen.name, 'undefined,undefined,undefined,blocked');
+    await assert.rejects(
+      plugins.install({ ...item!, id: '../evil' }),
+      /Invalid plugin id/,
+    );
+    console.log('  ok: no Node.js access; unsafe plugin ids refused');
+    plugins.host.destroy();
+    plugins3.host.destroy();
+
     console.log('\n✔ all checks passed');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-main().catch(e => {
-  console.error('\n✘', e);
-  process.exit(1);
-});
+app.on('window-all-closed', () => {});
+app.whenReady().then(() =>
+  main().then(
+    () => app.exit(0),
+    e => {
+      console.error('\n✘', e);
+      app.exit(1);
+    },
+  ),
+);

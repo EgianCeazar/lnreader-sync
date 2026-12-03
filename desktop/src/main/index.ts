@@ -9,8 +9,8 @@ import {
   session,
   shell,
 } from 'electron';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { AppSettings } from '@shared/settings';
 import type { Api, PluginItem } from '@shared/types';
 import { Db } from './db';
@@ -23,6 +23,8 @@ import { exportBackup, importBackup } from './backup';
 import { SyncManager } from './sync/manager';
 import { SettingsStore } from './settings';
 import { sleep, TaskQueue } from './tasks';
+import { initLog, logDir, logError } from './log';
+import { loadWindowState, trackWindowState } from './windowState';
 import appIcon from '../../resources/icon.png?asset';
 
 const DOH_SERVERS: Record<AppSettings['doh'], string | null> = {
@@ -51,10 +53,28 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow: BrowserWindow | null = null;
 
-function createWindow() {
+// One copy at a time: two would share the database and sync as one device.
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+}
+
+function createWindow(onClosed: () => void) {
+  const stateFile = join(app.getPath('userData'), 'window-state.json');
+  const state = loadWindowState(stateFile);
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 860,
+    width: state.bounds?.width ?? 1280,
+    height: state.bounds?.height ?? 860,
+    x: state.bounds?.x,
+    y: state.bounds?.y,
+    show: false,
     minWidth: 720,
     minHeight: 520,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1b1f' : '#fefbff',
@@ -66,6 +86,22 @@ function createWindow() {
       sandbox: true,
       contextIsolation: true,
     },
+  });
+  const win = mainWindow;
+  trackWindowState(win, stateFile);
+  win.once('ready-to-show', () => {
+    if (state.maximized) win.maximize();
+    win.show();
+  });
+  win.on('closed', () => {
+    mainWindow = null;
+    onClosed();
+  });
+  win.webContents.on('render-process-gone', (_e, d) =>
+    logError('window renderer gone', d.reason, d.exitCode),
+  );
+  win.webContents.on('console-message', e => {
+    if (e.level === 'error') logError('renderer:', e.message);
   });
   // Links inside chapters open in the system browser.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -86,7 +122,9 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  if (!gotLock) return;
   const dataDir = app.getPath('userData');
+  initLog(dataDir, app.getVersion());
   const pluginsDir = join(dataDir, 'plugins');
   const db = new Db(join(dataDir, 'lnreader.db'));
   const settings = new SettingsStore(join(dataDir, 'settings.json'));
@@ -123,10 +161,24 @@ app.whenReady().then(() => {
       async apply(rec, present) {
         if (rec.kind === 'plugin') {
           if (present && !plugins.isInstalled(rec.id)) {
-            const item = rec.m as unknown as PluginItem;
-            if (!item.url)
-              throw new Error(`No download URL for extension ${rec.id}`);
-            await plugins.install({ ...item, id: rec.id });
+            // Install only what one of this PC's repositories lists, from
+            // the repository's own address (not one carried in sync data).
+            const find = (list?: { plugins: PluginItem[] } | null) =>
+              list?.plugins.find(p => p.id === rec.id);
+            let item = find(availableCache);
+            if (!item) {
+              const urls = db
+                .listRepositories()
+                .filter(r => r.enabled)
+                .map(r => r.url);
+              availableCache = await plugins.fetchRepositories(urls);
+              item = find(availableCache);
+            }
+            if (!item)
+              throw new Error(
+                `Extension ${rec.id} isn't in any of your repositories yet`,
+              );
+            await plugins.install(item);
           } else if (!present && plugins.isInstalled(rec.id)) {
             plugins.uninstall(rec.id);
           }
@@ -156,11 +208,29 @@ app.whenReady().then(() => {
     }
   };
 
+  /** Chapters waiting in a download task (so they aren't queued twice). */
+  const queuedChapters = new Set<number>();
+
   /** Downloads chapters one by one in the task queue. */
   const queueDownloads = (ids: number[], title: string) => {
-    const pending = ids.filter(id => !db.getChapter(id)?.isDownloaded);
+    const pending = ids.filter(
+      id => !queuedChapters.has(id) && !db.getChapter(id)?.isDownloaded,
+    );
     if (!pending.length) return;
+    pending.forEach(id => queuedChapters.add(id));
     tasks.add('download', title, pending.length, async ctx => {
+      try {
+        await downloadAll(ctx, pending);
+      } finally {
+        pending.forEach(id => queuedChapters.delete(id));
+      }
+    });
+  };
+  const downloadAll = async (
+    ctx: Parameters<Parameters<TaskQueue['add']>[3]>[0],
+    pending: number[],
+  ) => {
+    {
       let failed = 0;
       for (const [i, id] of pending.entries()) {
         const chapter = db.getChapter(id);
@@ -179,7 +249,26 @@ app.whenReady().then(() => {
         failed ? `${failed} chapter(s) failed` : 'Finished',
       );
       send('library:updated');
-    });
+    }
+  };
+
+  /** Settings → Downloads → Download ahead: queue the next chapters. */
+  const downloadAhead = (chapterId: number) => {
+    const s = settings.get();
+    if (!s.downloadAhead) return;
+    const chapter = db.getChapter(chapterId);
+    const novel = chapter && db.getNovel(chapter.novelId);
+    if (!chapter || !novel) return;
+    if (s.downloadAheadLibraryOnly && !novel.inLibrary) return;
+    const all = db.getChapters(novel.id);
+    const at = all.findIndex(c => c.id === chapterId);
+    if (at < 0) return;
+    const ahead = all
+      .slice(at + 1)
+      .filter(c => !(s.downloadAheadSkipRead && !c.unread))
+      .slice(0, Math.max(1, Math.min(50, s.downloadAheadCount)))
+      .map(c => c.id);
+    queueDownloads(ahead, `Next chapters: ${novel.name}`);
   };
 
   /** Checks library novels for new chapters (Updates screen). */
@@ -255,17 +344,25 @@ app.whenReady().then(() => {
     const url = params.get('u') ?? '';
     const pluginId = params.get('p') ?? '';
     if (url.startsWith('file:')) {
-      if (!url.startsWith(pathToFileURL(dataDir).toString())) {
-        return new Response(null, { status: 403 });
+      // Only files inside the app's data folder (covers saved there); the
+      // path is resolved first so ".." can't step outside it.
+      let file: string;
+      try {
+        file = resolve(fileURLToPath(url));
+      } catch {
+        return new Response(null, { status: 400 });
       }
-      return net.fetch(url);
+      const rel = relative(resolve(dataDir), file);
+      if (!rel || rel.startsWith('..') || isAbsolute(rel))
+        return new Response(null, { status: 403 });
+      return net.fetch(pathToFileURL(file).toString());
     }
     if (!/^https?:/.test(url)) return new Response(null, { status: 400 });
     let headers: Record<string, string> = {};
     try {
       if (pluginId)
         headers = {
-          ...(plugins.get(pluginId).imageRequestInit?.headers ?? {}),
+          ...((await plugins.get(pluginId)).imageRequestInit?.headers ?? {}),
         };
     } catch {
       // plugin not installed: plain request
@@ -295,18 +392,19 @@ app.whenReady().then(() => {
       sync.changed();
     },
     popularNovels: async (id, page, latest) => {
-      const p = plugins.get(id);
+      const p = await plugins.get(id);
       return p.popularNovels(page, {
         showLatestNovels: latest,
         filters: p.filters,
       });
     },
     searchNovels: async (id, term, page) =>
-      plugins.get(id).searchNovels(term, page),
+      (await plugins.get(id)).searchNovels(term, page),
     async openInBrowser(id, path) {
       const url = path
-        ? plugins.resolveUrl(id, path, true)
-        : plugins.get(id).site;
+        ? await plugins.resolveUrl(id, path, true)
+        : (await plugins.get(id)).site;
+      if (!url) throw new Error('This source has no website address.');
       openSiteWindow(url, id, mainWindow ?? undefined);
     },
 
@@ -354,7 +452,15 @@ app.whenReady().then(() => {
     },
     getHistory: async () => db.getHistory(),
 
-    getChapterContent: id => library.getChapterContent(id),
+    async getChapterContent(id) {
+      const content = await library.getChapterContent(id);
+      try {
+        downloadAhead(id);
+      } catch (e) {
+        console.error('download ahead failed', e);
+      }
+      return content;
+    },
     async saveProgress(id, progress) {
       // Incognito mode: reading leaves no history or progress.
       if (settings.get().incognito) return;
@@ -438,6 +544,9 @@ app.whenReady().then(() => {
     },
     async openDataFolder() {
       await shell.openPath(dataDir);
+    },
+    async openLogFolder() {
+      await shell.openPath(logDir(dataDir));
     },
     getAppInfo: async () => ({
       version: app.getVersion(),
@@ -534,8 +643,11 @@ app.whenReady().then(() => {
     });
   }
 
-  app.on('will-quit', () => db.close());
-  createWindow();
+  app.on('will-quit', () => {
+    plugins.host.destroy();
+    db.close();
+  });
+  // The plugin sandbox is a hidden window, so closing the main window
+  // quits explicitly instead of waiting for "all windows closed".
+  createWindow(() => app.quit());
 });
-
-app.on('window-all-closed', () => app.quit());

@@ -1,7 +1,7 @@
 // Browser windows for plugins: a hidden one for `fetchViaWebview`, and a
 // visible one where the user can pass Cloudflare checks or log in.
 import { BrowserWindow } from 'electron';
-import { isChallengeHtml } from './pluginError';
+import { isChallengeHtml } from '@shared/pluginError';
 import {
   store,
   WEBVIEW_LOCAL_STORAGE,

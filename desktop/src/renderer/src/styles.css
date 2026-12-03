@@ -1240,6 +1240,9 @@ kbd {
   border-radius: var(--radius);
   cursor: pointer;
   border-left: 3px solid transparent;
+  /* Long novels have thousands of rows: skip layout/paint off screen. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
 }
 .chapter-list li:hover {
   background: var(--hover);
@@ -1991,6 +1994,9 @@ kbd {
   margin: 40px auto;
 }
 .chapter-text {
+  /* Chapter HTML comes from websites: a position:fixed element inside it
+     stays inside the text instead of covering the app. */
+  contain: layout paint;
   max-width: calc(var(--r-width) + 2 * var(--r-pad));
   margin: 0 auto;
   padding: 36px var(--r-pad) 60px;
@@ -2079,4 +2085,47 @@ kbd {
 }
 .reader-panel .set-row {
   gap: 10px;
+}
+
+/* History: cover and title open the novel; the rest of the row resumes. */
+.open-novel {
+  cursor: pointer;
+}
+strong.open-novel:hover {
+  text-decoration: underline;
+}
+.row-cover.open-novel:hover {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+  border-radius: 6px;
+}
+
+/* Scroll on into the next chapter */
+.pull-next {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 32px 0 48px;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 13px;
+  opacity: 0.55;
+  transition: opacity 0.2s;
+}
+.pull-next.pulling {
+  opacity: 1;
+}
+.pull-next-bar {
+  width: min(240px, 60%);
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--r-fg) 20%, transparent);
+  overflow: hidden;
+}
+.pull-next-bar span {
+  display: block;
+  height: 100%;
+  width: calc(var(--pull, 0) * 100%);
+  background: var(--accent, var(--r-fg));
+  transition: width 0.1s linear;
 }

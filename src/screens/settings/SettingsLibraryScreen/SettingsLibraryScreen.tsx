@@ -37,6 +37,8 @@ import DisplayModeModal from './modals/DisplayModeModal';
 import GridSizeModal from './modals/GridSizeModal';
 import NovelBadgesModal from './modals/NovelBadgesModal';
 import NovelSortModal from './modals/NovelSortModal';
+import DownloadAheadCountModal from './modals/DownloadAheadCountModal';
+import { DEFAULT_DOWNLOAD_AHEAD_COUNT } from '@hooks/persisted/useSettings';
 
 type LibrarySortLabel = Extract<
   keyof StringMap,
@@ -84,6 +86,10 @@ const SettingsLibraryScreen = ({ navigation }: LibrarySettingsScreenProps) => {
     automaticLibraryUpdateIntervalHours = 0,
     defaultChapterSort,
     downloadNewChapters,
+    downloadAhead = false,
+    downloadAheadCount = DEFAULT_DOWNLOAD_AHEAD_COUNT,
+    downloadAheadLibraryOnly = true,
+    downloadAheadSkipRead = true,
     refreshNovelMetadata,
     setAppSettings,
     smartUpdateSkipCompleted = false,
@@ -105,6 +111,7 @@ const SettingsLibraryScreen = ({ navigation }: LibrarySettingsScreenProps) => {
   const novelSortModal = useBoolean();
   const smartUpdateDialog = useBoolean();
   const defaultChapterSortModal = useBoolean();
+  const downloadAheadCountModal = useBoolean();
   const appDefaultCategory = categories.find(category => category.id === 1);
   const selectedDefaultCategory = categories.find(
     category => category.id === defaultCategoryId,
@@ -407,8 +414,54 @@ const SettingsLibraryScreen = ({ navigation }: LibrarySettingsScreenProps) => {
             }
             theme={theme}
           />
+          <SettingSwitch
+            label={getString('generalSettingsScreen.downloadAhead')}
+            description={getString(
+              'generalSettingsScreen.downloadAheadDescription',
+            )}
+            value={downloadAhead}
+            onPress={() => setAppSettings({ downloadAhead: !downloadAhead })}
+            theme={theme}
+          />
+          {downloadAhead ? (
+            <>
+              <List.Item
+                title={getString('generalSettingsScreen.downloadAheadCount')}
+                description={String(downloadAheadCount)}
+                onPress={downloadAheadCountModal.setTrue}
+                theme={theme}
+              />
+              <SettingSwitch
+                label={getString(
+                  'generalSettingsScreen.downloadAheadLibraryOnly',
+                )}
+                value={downloadAheadLibraryOnly}
+                onPress={() =>
+                  setAppSettings({
+                    downloadAheadLibraryOnly: !downloadAheadLibraryOnly,
+                  })
+                }
+                theme={theme}
+              />
+              <SettingSwitch
+                label={getString('generalSettingsScreen.downloadAheadSkipRead')}
+                value={downloadAheadSkipRead}
+                onPress={() =>
+                  setAppSettings({
+                    downloadAheadSkipRead: !downloadAheadSkipRead,
+                  })
+                }
+                theme={theme}
+              />
+            </>
+          ) : null}
         </List.Section>
       </ScrollView>
+      <DownloadAheadCountModal
+        visible={downloadAheadCountModal.value}
+        hideModal={downloadAheadCountModal.setFalse}
+        theme={theme}
+      />
       <DisplayModeModal
         displayMode={displayMode}
         displayModalVisible={displayModal.value}

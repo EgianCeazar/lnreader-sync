@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Chapter, Novel } from '@shared/types';
 import type { Navigate } from '../App';
 import { CategoryDialog, Cover, nextToRead } from '../components';
@@ -136,6 +136,36 @@ export function NovelPage(props: {
         ?.scrollIntoView({ block: 'center' }),
     );
   }, [chapters, next, settings.jumpToLastRead]);
+
+  // Rows only re-render when their own chapter changes; the handlers they
+  // call are read from a ref so they stay the same object between renders.
+  // (Hooks: must stay above the early return below.)
+  const latest = useRef<{
+    onRowClick: (c: Chapter, e: React.MouseEvent) => void;
+    chapterMenu: (c: Chapter) => MenuItem[];
+    download: (ids: number[]) => void;
+    deleteDownloads: (ids: number[]) => void;
+  } | null>(null);
+  const rowActions = useMemo<RowActions>(
+    () => ({
+      click: (c, e) => latest.current?.onRowClick(c, e),
+      menu: (c, e) => {
+        if (latest.current) openMenu(e, latest.current.chapterMenu(c));
+      },
+      toggle: c => {
+        lastClicked.current = c.id;
+        setSelected(s => {
+          const n = new Set(s);
+          if (n.has(c.id)) n.delete(c.id);
+          else n.add(c.id);
+          return n;
+        });
+      },
+      download: c => latest.current?.download([c.id]),
+      remove: c => latest.current?.deleteDownloads([c.id]),
+    }),
+    [],
+  );
 
   if (!novel) {
     return (
@@ -287,6 +317,8 @@ export function NovelPage(props: {
   };
 
   const ids = [...selected];
+
+  latest.current = { onRowClick, chapterMenu, download, deleteDownloads };
 
   return (
     <div className="page novel">
@@ -518,78 +550,14 @@ export function NovelPage(props: {
 
         <ul className="chapter-list">
           {visible.map(c => (
-            <li
+            <ChapterRow
               key={c.id}
-              id={`ch-${c.id}`}
-              className={
-                (c.unread ? '' : 'read') +
-                (selected.has(c.id) ? ' selected' : '') +
-                (next?.id === c.id ? ' next' : '')
-              }
-              onClick={e => onRowClick(c, e)}
-              onContextMenu={e => openMenu(e, chapterMenu(c))}
-            >
-              <span
-                className="ch-check"
-                onClick={e => {
-                  e.stopPropagation();
-                  lastClicked.current = c.id;
-                  setSelected(s => {
-                    const n = new Set(s);
-                    if (n.has(c.id)) n.delete(c.id);
-                    else n.add(c.id);
-                    return n;
-                  });
-                }}
-              >
-                <Icon
-                  name={selected.has(c.id) ? 'checkboxOn' : 'checkboxOff'}
-                  size={18}
-                />
-              </span>
-              <div className="ch-text">
-                <span className="ch-name">
-                  {c.bookmark && (
-                    <Icon name="bookmark" size={16} className="accent" />
-                  )}
-                  {c.name}
-                </span>
-                <span className="muted small">
-                  {[
-                    c.releaseTime
-                      ? formatDate(c.releaseTime, settings.dateFormat) ||
-                        c.releaseTime
-                      : null,
-                    c.unread && c.progress ? `${c.progress}% read` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </span>
-              </div>
-              <span className="ch-actions">
-                {c.isDownloaded ? (
-                  <IconButton
-                    icon="check"
-                    title="Downloaded (click to delete the download)"
-                    size={18}
-                    onClick={e => {
-                      e.stopPropagation();
-                      deleteDownloads([c.id]);
-                    }}
-                  />
-                ) : (
-                  <IconButton
-                    icon="download"
-                    title="Download"
-                    size={18}
-                    onClick={e => {
-                      e.stopPropagation();
-                      download([c.id]);
-                    }}
-                  />
-                )}
-              </span>
-            </li>
+              c={c}
+              selected={selected.has(c.id)}
+              isNext={next?.id === c.id}
+              dateFormat={settings.dateFormat}
+              actions={rowActions}
+            />
           ))}
         </ul>
       </section>
@@ -607,3 +575,87 @@ export function NovelPage(props: {
     </div>
   );
 }
+
+interface RowActions {
+  click(c: Chapter, e: React.MouseEvent): void;
+  menu(c: Chapter, e: React.MouseEvent): void;
+  toggle(c: Chapter): void;
+  download(c: Chapter): void;
+  remove(c: Chapter): void;
+}
+
+const ChapterRow = memo(function ChapterRow({
+  c,
+  selected,
+  isNext,
+  dateFormat,
+  actions,
+}: {
+  c: Chapter;
+  selected: boolean;
+  isNext: boolean;
+  dateFormat: Parameters<typeof formatDate>[1];
+  actions: RowActions;
+}) {
+  return (
+    <li
+      id={`ch-${c.id}`}
+      className={
+        (c.unread ? '' : 'read') +
+        (selected ? ' selected' : '') +
+        (isNext ? ' next' : '')
+      }
+      onClick={e => actions.click(c, e)}
+      onContextMenu={e => actions.menu(c, e)}
+    >
+      <span
+        className="ch-check"
+        onClick={e => {
+          e.stopPropagation();
+          actions.toggle(c);
+        }}
+      >
+        <Icon name={selected ? 'checkboxOn' : 'checkboxOff'} size={18} />
+      </span>
+      <div className="ch-text">
+        <span className="ch-name">
+          {c.bookmark && <Icon name="bookmark" size={16} className="accent" />}
+          {c.name}
+        </span>
+        <span className="muted small">
+          {[
+            c.releaseTime
+              ? formatDate(c.releaseTime, dateFormat) || c.releaseTime
+              : null,
+            c.unread && c.progress ? `${c.progress}% read` : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
+      </div>
+      <span className="ch-actions">
+        {c.isDownloaded ? (
+          <IconButton
+            icon="check"
+            title="Downloaded (click to delete the download)"
+            size={18}
+            onClick={e => {
+              e.stopPropagation();
+              actions.remove(c);
+            }}
+          />
+        ) : (
+          <IconButton
+            icon="download"
+            title="Download"
+            size={18}
+            onClick={e => {
+              e.stopPropagation();
+              actions.download(c);
+            }}
+          />
+        )}
+      </span>
+    </li>
+  );
+});

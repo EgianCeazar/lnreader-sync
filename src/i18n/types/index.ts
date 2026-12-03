@@ -393,6 +393,11 @@ export interface StringMap {
   'generalSettingsScreen.chapterDownloadCooldownPlaceholder': 'string';
   'generalSettingsScreen.chapterDownloadCooldownWarning': 'string';
   'generalSettingsScreen.displayMode': 'string';
+  'generalSettingsScreen.downloadAhead': 'string';
+  'generalSettingsScreen.downloadAheadCount': 'string';
+  'generalSettingsScreen.downloadAheadDescription': 'string';
+  'generalSettingsScreen.downloadAheadLibraryOnly': 'string';
+  'generalSettingsScreen.downloadAheadSkipRead': 'string';
   'generalSettingsScreen.downloadNewChapters': 'string';
   'generalSettingsScreen.epub': 'string';
   'generalSettingsScreen.epubLocation': 'string';

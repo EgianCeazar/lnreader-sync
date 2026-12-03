@@ -9,12 +9,29 @@ export default defineConfig({
     resolve: { alias: { '@shared': resolve(__dirname, 'src/shared') } },
   },
   preload: {
-    build: { externalizeDeps: true },
+    build: {
+      externalizeDeps: true,
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'src/preload/index.ts'),
+          pluginHost: resolve(__dirname, 'src/preload/pluginHost.ts'),
+        },
+      },
+    },
     resolve: { alias: { '@shared': resolve(__dirname, 'src/shared') } },
   },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
     resolve: { alias: { '@shared': resolve(__dirname, 'src/shared') } },
     plugins: [react()],
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'src/renderer/index.html'),
+          // Sandboxed page that runs source plugins (src/main/plugins/host.ts).
+          pluginHost: resolve(__dirname, 'src/renderer/pluginHost.html'),
+        },
+      },
+    },
   },
 });

@@ -39,6 +39,8 @@ export function HistoryPage({ go }: { go: Navigate }) {
 
   const resume = (h: HistoryEntry) =>
     go({ name: 'reader', chapterId: h.chapterId, novelId: h.novelId });
+  const openNovel = (h: HistoryEntry) =>
+    go({ name: 'novel', novelId: h.novelId, pluginId: h.pluginId, path: '' });
 
   return (
     <div className="page">
@@ -83,18 +85,19 @@ export function HistoryPage({ go }: { go: Navigate }) {
                       {
                         label: 'Open novel',
                         icon: 'source',
-                        onClick: () =>
-                          go({
-                            name: 'novel',
-                            novelId: h.novelId,
-                            pluginId: h.pluginId,
-                            path: '',
-                          }),
+                        onClick: () => openNovel(h),
                       },
                     ])
                   }
                 >
-                  <span className="row-cover">
+                  <span
+                    className="row-cover open-novel"
+                    title="Open novel"
+                    onClick={e => {
+                      e.stopPropagation();
+                      openNovel(h);
+                    }}
+                  >
                     <Cover
                       src={h.cover}
                       pluginId={h.pluginId}
@@ -102,7 +105,16 @@ export function HistoryPage({ go }: { go: Navigate }) {
                     />
                   </span>
                   <div className="row-text">
-                    <strong>{h.novelName}</strong>
+                    <strong
+                      className="open-novel"
+                      title="Open novel"
+                      onClick={e => {
+                        e.stopPropagation();
+                        openNovel(h);
+                      }}
+                    >
+                      {h.novelName}
+                    </strong>
                     <span className="row-sub">
                       {h.chapterName}
                       {h.progress ? ` · ${h.progress}%` : ''}
