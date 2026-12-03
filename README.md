@@ -6,8 +6,9 @@
 > extensions sync through a hidden app folder in **your own Google Drive**;
 > nothing goes to any other server.
 >
-> - **Download:** the Android APK is on the [Releases](../../releases) page. It installs
->   next to the official LNReader as "LNReader Sync".
+> - **Download:** on the [Releases](../../releases) page: the Android APK (installs
+>   next to the official LNReader as "LNReader Sync") and the Windows installer
+>   for the PC app.
 > - **Use it:** open the app, tap **Sign in with Google** when asked (or Settings →
 >   Backup → Turn on sync on the phone, Settings → Sync on the PC). Use the same
 >   Google account on both.
