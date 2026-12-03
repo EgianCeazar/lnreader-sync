@@ -18,11 +18,30 @@
   "build": {
     "appId": "app.lnreader.desktop",
     "productName": "LNReader Desktop",
+    "directories": {
+      "output": "dist"
+    },
     "files": [
       "out/**/*"
     ],
+    "publish": null,
     "win": {
-      "target": "nsis"
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "LNReader-Desktop-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "LNReader Desktop"
     }
   },
   "dependencies": {
@@ -42,6 +61,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "electron": "^45.6.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"

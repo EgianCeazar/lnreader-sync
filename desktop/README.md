@@ -12,7 +12,7 @@ npm run dev      # development, with hot reload
 npm run build    # production build into out/
 npm start        # run the production build
 npm test         # core checks (database, a real plugin, backup round trip; needs internet)
-npm run dist     # Windows installer (electron-builder)
+npm run dist     # Windows installer into dist/ (electron-builder)
 ```
 
 Data lives in `%APPDATA%\lnreader-desktop\`:
