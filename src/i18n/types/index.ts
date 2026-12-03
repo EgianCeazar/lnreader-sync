@@ -398,6 +398,8 @@ export interface StringMap {
   'generalSettingsScreen.downloadAheadDescription': 'string';
   'generalSettingsScreen.downloadAheadLibraryOnly': 'string';
   'generalSettingsScreen.downloadAheadSkipRead': 'string';
+  'generalSettingsScreen.downloadAheadWifiOnly': 'string';
+  'generalSettingsScreen.downloadAheadWifiOnlyDescription': 'string';
   'generalSettingsScreen.downloadNewChapters': 'string';
   'generalSettingsScreen.epub': 'string';
   'generalSettingsScreen.epubLocation': 'string';
@@ -450,6 +452,12 @@ export interface StringMap {
   'historyScreen.searchbar': 'string';
   'library': 'string';
   'libraryScreen.removeSelectedTitle': 'string';
+  'libraryScreen.syncFailed': 'string';
+  'libraryScreen.syncStatusFailed': 'string';
+  'libraryScreen.syncStatusPending': 'string';
+  'libraryScreen.syncStatusSynced': 'string';
+  'libraryScreen.syncStatusSyncing': 'string';
+  'libraryScreen.synced': 'string';
   'libraryScreen.removeSelectedMessage': 'string';
   'libraryScreen.bottomSheet.display.badges': 'string';
   'libraryScreen.bottomSheet.display.comfortable': 'string';
@@ -492,6 +500,8 @@ export interface StringMap {
   'moreScreen.incognitoMode': 'string';
   'moreScreen.incognitoModeDesc': 'string';
   'novelScreen.addToLibaray': 'string';
+  'novelScreen.chapterFoundOn': 'string';
+  'novelScreen.chapterReadOn': 'string';
   'novelScreen.bottomSheet.displays.chapterNumber': 'string';
   'novelScreen.bottomSheet.displays.sourceTitle': 'string';
   'novelScreen.bottomSheet.filters.bookmarked': 'string';

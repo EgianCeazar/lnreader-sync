@@ -1,6 +1,7 @@
 import { PageHeader, Row, Section } from '../ui';
 import { useAsync } from '../util';
 import logo from '../assets/logo.png';
+import { UpdateRow } from '../updates';
 
 const REPO = 'https://github.com/EgianCeazar/lnreader-sync';
 
@@ -18,6 +19,7 @@ export function AboutPage({ back }: { back?: () => void }) {
           label="Version"
           desc={info.data ? `LNReader Desktop ${info.data.version}` : '…'}
         />
+        <UpdateRow />
         <Row
           label="Built on"
           desc={
@@ -47,9 +49,9 @@ export function AboutPage({ back }: { back?: () => void }) {
           onClick={() => open(REPO)}
         />
         <Row
-          icon="update"
-          label="Check for a newer version"
-          desc="Opens the Releases page"
+          icon="openExternal"
+          label="Releases"
+          desc="Downloads and what's new in each version"
           onClick={() => open(REPO + '/releases')}
         />
         <Row

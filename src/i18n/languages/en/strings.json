@@ -455,6 +455,8 @@
     "downloadAheadDescription": "When you open a chapter, download the next few",
     "downloadAheadLibraryOnly": "Only novels in the library",
     "downloadAheadSkipRead": "Skip chapters already read",
+    "downloadAheadWifiOnly": "Only on Wi-Fi",
+    "downloadAheadWifiOnlyDescription": "Don't use mobile data to download ahead",
     "downloadNewChapters": "Download new chapters",
     "epub": "EPUB",
     "epubLocation": "EPUB Location",
@@ -513,6 +515,12 @@
   "library": "Library",
   "libraryScreen": {
     "removeSelectedTitle": "Remove from library?",
+    "syncFailed": "Sync failed: %{error}",
+    "syncStatusFailed": "Sync failed, tap to retry",
+    "syncStatusPending": "Changes waiting to sync, tap to sync now",
+    "syncStatusSynced": "Synced, tap to sync now",
+    "syncStatusSyncing": "Syncing",
+    "synced": "Synced: %{received} received, %{sent} sent",
     "removeSelectedMessage": "Selected entries: %{count}",
     "bottomSheet": {
       "display": {
@@ -569,6 +577,8 @@
   },
   "novelScreen": {
     "addToLibaray": "Add to library",
+    "chapterFoundOn": "Found %{date}",
+    "chapterReadOn": "Read %{date}",
     "bottomSheet": {
       "displays": {
         "chapterNumber": "Chapter number",

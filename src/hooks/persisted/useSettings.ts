@@ -119,6 +119,8 @@ export interface AppSettings {
   downloadAheadLibraryOnly?: boolean;
   /** Skip chapters that are already read. */
   downloadAheadSkipRead?: boolean;
+  /** Not on mobile data (default on). */
+  downloadAheadWifiOnly?: boolean;
 
   /**
    * Novel settings

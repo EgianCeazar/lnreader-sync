@@ -391,11 +391,7 @@ export class Db {
    * updated; reading state is merged so that nothing already read becomes
    * unread again and progress only moves forward.
    */
-  mergeChapters(
-    novelId: number,
-    chapters: ChapterUpsert[],
-    now = new Date().toISOString(),
-  ): number {
+  mergeChapters(novelId: number, chapters: ChapterUpsert[]): number {
     let added = 0;
     const find = this.db.prepare(
       'SELECT * FROM Chapter WHERE novelId = ? AND path = ?',

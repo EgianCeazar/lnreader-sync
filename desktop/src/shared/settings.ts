@@ -152,6 +152,21 @@ export interface AppSettings {
   downloadAheadLibraryOnly: boolean;
   downloadAheadSkipRead: boolean;
   lastLibraryUpdate: string | null;
+  /** Download app updates from GitHub in the background. */
+  autoUpdate: boolean;
+  /** Check repositories for extension updates (badge on Browse). */
+  checkPluginUpdates: boolean;
+  /** Install extension updates without asking. */
+  autoUpdatePlugins: boolean;
+  /** Offer to jump to a chapter another device read more recently. */
+  continuePrompt: boolean;
+  /** Save a backup zip on a schedule. */
+  autoBackup: 'off' | 'daily' | 'weekly';
+  /** Empty: DocumentsLNReader Backups. */
+  backupFolder: string;
+  /** Older automatic backups are deleted. */
+  backupKeep: number;
+  lastAutoBackup: string | null;
 
   // Novel
   chapterSortDesc: boolean;
@@ -244,6 +259,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   downloadAheadLibraryOnly: true,
   downloadAheadSkipRead: true,
   lastLibraryUpdate: null,
+  autoUpdate: true,
+  checkPluginUpdates: true,
+  autoUpdatePlugins: false,
+  continuePrompt: true,
+  autoBackup: 'weekly',
+  backupFolder: '',
+  backupKeep: 5,
+  lastAutoBackup: null,
 
   chapterSortDesc: false,
   jumpToLastRead: true,

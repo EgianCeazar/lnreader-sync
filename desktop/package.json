@@ -1,7 +1,7 @@
 {
   "name": "lnreader-desktop",
   "productName": "LNReader Desktop",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Desktop companion for LNReader: same plugins, same library format.",
   "main": "out/main/index.js",
   "license": "MIT",
@@ -11,9 +11,10 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "dist": "electron-vite build && electron-builder --win",
-    "test": "electron-vite build && vite build -c tests/vite.config.mts && electron tests/out/core.test.cjs && node tests/out/sync.test.cjs",
-    "test:sync": "vite build -c tests/vite.config.mts && node tests/out/sync.test.cjs"
+    "dist": "npm run lint && electron-vite build && electron-builder --win --publish never",
+    "test": "npm run lint && electron-vite build && vite build -c tests/vite.config.mts && electron tests/out/core.test.cjs && node tests/out/sync.test.cjs",
+    "test:sync": "vite build -c tests/vite.config.mts && node tests/out/sync.test.cjs",
+    "lint": "oxlint src tests --quiet"
   },
   "build": {
     "appId": "app.lnreader.desktop",
@@ -24,7 +25,12 @@
     "files": [
       "out/**/*"
     ],
-    "publish": null,
+    "publish": {
+      "provider": "github",
+      "owner": "EgianCeazar",
+      "repo": "lnreader-sync",
+      "releaseType": "release"
+    },
     "win": {
       "target": [
         {
@@ -48,6 +54,7 @@
     "@noble/ciphers": "^2.4.0",
     "cheerio": "^1.2.0",
     "dayjs": "^1.11.23",
+    "electron-updater": "^6.8.11",
     "fflate": "^0.8.3",
     "htmlparser2": "^12.0.0",
     "protobufjs": "^8.8.1",
@@ -64,6 +71,7 @@
     "electron": "^45.6.0",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "oxlint": "^1.96.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
   }

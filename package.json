@@ -1,6 +1,7 @@
 {
   "name": "lnreader",
   "version": "2.1.4",
+  "syncVersion": "0.2.3",
   "private": true,
   "scripts": {
     "dev:android:release": "pnpm run generate:env:release && npx expo run:android --variant release",
@@ -67,6 +68,7 @@
     "expo-linking": "~58.0.17",
     "expo-localization": "~58.0.5",
     "expo-navigation-bar": "~58.0.4",
+    "expo-network": "~58.0.6",
     "expo-speech": "~58.0.4",
     "expo-splash-screen": "^58.0.14",
     "expo-web-browser": "~58.1.0",

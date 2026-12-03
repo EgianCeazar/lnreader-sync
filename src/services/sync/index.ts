@@ -11,7 +11,7 @@
 //  * when the app goes to the background
 import { Alert, AppState, type AppStateStatus } from 'react-native';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { SyncEngine, type SyncResult } from './engine';
 import { DriveTransport, DRIVE_SCOPE } from './drive';
 import { AndroidStore } from './androidStore';
@@ -36,6 +36,8 @@ export interface SyncStatus {
   lastError: string | null;
   pending: number;
   email: string | null;
+  /** A sync is running right now. */
+  syncing: boolean;
 }
 
 let lastError: string | null = null;
@@ -64,6 +66,7 @@ export async function getSyncStatus(): Promise<SyncStatus> {
     lastError,
     pending: (await syncStore.outboxSize()) + (await dirtyCount()),
     email: GoogleSignin.getCurrentUser()?.user.email ?? null,
+    syncing: running !== null,
   };
 }
 
@@ -159,6 +162,7 @@ function run(quick: boolean): Promise<SyncResult> {
         notify();
       }
     })();
+    notify();
   }
   return running;
 }
@@ -252,6 +256,26 @@ async function maybePrompt() {
 }
 
 /** Mounted once in App.tsx after the database is ready. */
+/** Live sync status, or null until loaded. */
+export function useSyncStatus() {
+  const [status, setStatus] = useState<SyncStatus | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const refresh = () => {
+      getSyncStatus()
+        .then(s => alive && setStatus(s))
+        .catch(() => undefined);
+    };
+    refresh();
+    const unsubscribe = onSyncStatusChange(refresh);
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, []);
+  return status;
+}
+
 export function useDesktopSync(ready: boolean) {
   useEffect(() => {
     if (!ready) return;

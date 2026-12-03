@@ -53,6 +53,7 @@ import { LibraryScreenProps } from '@navigators/types';
 import { History, NovelInfo } from '@database/types';
 import * as DocumentPicker from 'expo-document-picker';
 import { backgroundTasks } from '@services/backgroundTasks';
+import { syncNow, useSyncStatus } from '@services/sync';
 import useImport from '@hooks/persisted/useImport';
 import { ThemeColors } from '@theme/types';
 import { useLibraryContext } from '@components/Context/LibraryContext';
@@ -350,6 +351,42 @@ const LibraryScreen = ({ navigation }: LibraryScreenProps) => {
     }
   }, [selectedNovelIds.length]);
 
+  const syncStatus = useSyncStatus();
+  const syncIcon = useMemo(() => {
+    if (!syncStatus?.enabled) return null;
+    const [iconName, label, color] = syncStatus.syncing
+      ? (['cloud-sync-outline', 'syncStatusSyncing', undefined] as const)
+      : syncStatus.lastError
+      ? (['cloud-alert-outline', 'syncStatusFailed', theme.error] as const)
+      : syncStatus.pending > 0
+      ? (['cloud-upload-outline', 'syncStatusPending', undefined] as const)
+      : (['cloud-check-outline', 'syncStatusSynced', undefined] as const);
+    return {
+      iconName,
+      color,
+      accessibilityLabel: getString(`libraryScreen.${label}`),
+      onPress: () => {
+        if (syncStatus.syncing) return;
+        syncNow()
+          .then(r =>
+            showToast(
+              getString('libraryScreen.synced', {
+                received: r.appliedFields,
+                sent: r.pushedRecords,
+              }),
+            ),
+          )
+          .catch(e =>
+            showToast(
+              getString('libraryScreen.syncFailed', {
+                error: getErrorMessage(e),
+              }),
+            ),
+          );
+      },
+    };
+  }, [syncStatus, theme.error]);
+
   const rightIcons = useMemo(
     () =>
       selectedNovelIds.length
@@ -361,12 +398,13 @@ const LibraryScreen = ({ navigation }: LibraryScreenProps) => {
             },
           ]
         : [
+            ...(syncIcon ? [syncIcon] : []),
             {
               iconName: 'filter-variant' as const,
               onPress: () => bottomSheetRef.current?.present(),
             },
           ],
-    [selectedNovelIds.length, currentNovels],
+    [selectedNovelIds.length, currentNovels, syncIcon],
   );
 
   const menuButtons = useMemo(

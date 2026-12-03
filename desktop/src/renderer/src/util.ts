@@ -28,7 +28,7 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
     } finally {
       setLoading(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/use-memo -- callers pass their own deps
   }, deps);
   useEffect(() => {
     run();

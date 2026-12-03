@@ -626,6 +626,12 @@ const ChapterRow = memo(function ChapterRow({
           {[
             c.releaseTime
               ? formatDate(c.releaseTime, dateFormat) || c.releaseTime
+              : // Many sources don't give dates: show what the app knows.
+              c.updatedTime
+              ? `Found ${formatDate(c.updatedTime, dateFormat)}`
+              : null,
+            c.readTime && !c.unread
+              ? `Read ${formatDate(c.readTime, dateFormat)}`
               : null,
             c.unread && c.progress ? `${c.progress}% read` : null,
           ]

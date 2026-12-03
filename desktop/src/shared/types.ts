@@ -190,6 +190,32 @@ export interface SyncRunResult {
   devices: string[];
 }
 
+/** Self-update state (Windows installer builds only). */
+export interface UpdateState {
+  status:
+    | 'idle'
+    | 'checking'
+    | 'none'
+    | 'downloading'
+    | 'ready'
+    | 'error'
+    | 'unsupported';
+  version?: string;
+  percent?: number;
+  error?: string;
+}
+
+/** A chapter another device read more recently than anything on this PC. */
+export interface ContinueHint {
+  chapterId: number;
+  chapterName: string;
+  novelId: number;
+  novelName: string;
+  pluginId: string;
+  cover: string | null;
+  progress: number | null;
+}
+
 /** Everything the renderer may call. Implemented in src/main/index.ts. */
 export interface Api {
   // plugins
@@ -274,6 +300,29 @@ export interface Api {
   importBackup(): Promise<ImportResult | null>;
   exportBackup(): Promise<string | null>;
 
+  // app updates
+  getUpdateState(): Promise<UpdateState>;
+  checkForUpdates(): Promise<UpdateState>;
+  /** Quits and installs a downloaded update. */
+  installUpdate(): Promise<void>;
+
+  // extension updates
+  /** Re-checks the repositories; returns how many extensions have updates. */
+  checkPluginUpdates(): Promise<number>;
+  getPluginUpdateCount(): Promise<number>;
+
+  // continue where another device left off
+  getContinueHint(): Promise<ContinueHint | null>;
+  dismissContinueHint(chapterId: number): Promise<void>;
+
+  // automatic backups
+  chooseBackupFolder(): Promise<string | null>;
+  /** Saves a backup into the backup folder now; returns its path. */
+  backupNow(): Promise<string>;
+  openBackupFolder(): Promise<void>;
+  /** The folder automatic backups go to. */
+  getBackupFolder(): Promise<string>;
+
   // sync
   getSyncStatus(): Promise<SyncStatus>;
   setGoogleClient(clientId: string, clientSecret: string): Promise<void>;
@@ -301,6 +350,11 @@ declare global {
       onLibraryUpdated(cb: () => void): () => void;
       /** Chapters finished downloading (sent per chapter during a batch). */
       onChaptersDownloaded(cb: (chapterIds: number[]) => void): () => void;
+      onUpdateState(cb: (s: UpdateState) => void): () => void;
+      /** Number of installed extensions with an update. */
+      onPluginUpdates(cb: (count: number) => void): () => void;
+      /** Another device got further: offer to continue there. */
+      onContinueHint(cb: (hint: ContinueHint) => void): () => void;
     };
   }
 }

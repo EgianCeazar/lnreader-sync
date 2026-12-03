@@ -36,6 +36,7 @@ import {
   SwitchRow,
 } from '../ui';
 import { SyncPanel } from './SyncPanel';
+import { UpdateRow, usePluginUpdateCount } from '../updates';
 
 export type SettingsSection =
   | 'general'
@@ -174,6 +175,15 @@ function General() {
   const { settings: s, update } = useSettings();
   return (
     <>
+      <Section title="App updates">
+        <SwitchRow
+          label="Update automatically"
+          desc="Download new versions from GitHub in the background; they install when you close the app"
+          checked={s.autoUpdate}
+          onChange={autoUpdate => update({ autoUpdate })}
+        />
+        <UpdateRow />
+      </Section>
       <Section title="Novel page">
         <SelectRow
           label="Default chapter order"
@@ -769,7 +779,12 @@ function ReaderSection() {
 // ---------- Sync & backup ----------
 
 function Backup() {
+  const { settings: s, update } = useSettings();
   const [busy, setBusy] = useState(false);
+  const [folder, setFolder] = useState('');
+  useEffect(() => {
+    window.api.getBackupFolder().then(setFolder);
+  }, [s.backupFolder]);
   const describe = (r: ImportResult) =>
     `Imported ${r.novels} novels (${r.chapters} chapters) and ${r.categories} categories. ` +
     `Installed ${r.pluginsInstalled} plugins.` +
@@ -790,6 +805,75 @@ function Backup() {
   return (
     <>
       <SyncPanel />
+      <Section title="Reading on other devices">
+        <SwitchRow
+          label="Offer to continue where you left off"
+          desc="When the phone has read further, show a card to jump to that chapter"
+          checked={s.continuePrompt}
+          onChange={continuePrompt => update({ continuePrompt })}
+        />
+      </Section>
+      <Section title="Automatic backups">
+        <SelectRow
+          label="Back up"
+          desc={
+            s.lastAutoBackup
+              ? `Last backup: ${new Date(s.lastAutoBackup).toLocaleString()}`
+              : 'No automatic backup yet'
+          }
+          value={s.autoBackup}
+          options={[
+            { value: 'off', label: 'Never' },
+            { value: 'daily', label: 'Every day' },
+            { value: 'weekly', label: 'Every week' },
+          ]}
+          onChange={autoBackup => update({ autoBackup })}
+        />
+        <Row
+          icon="folder"
+          label="Backup folder"
+          desc={folder}
+          onClick={() =>
+            window.api
+              .chooseBackupFolder()
+              .catch(e => toast(errorText(e), 'error'))
+          }
+        />
+        <SelectRow
+          label="Keep"
+          value={s.backupKeep}
+          options={[3, 5, 10, 20].map(n => ({
+            value: n,
+            label: `Newest ${n}`,
+          }))}
+          onChange={backupKeep => update({ backupKeep })}
+        />
+        <div className="actions">
+          <button
+            className="btn"
+            disabled={busy}
+            onClick={() =>
+              act(async () => {
+                const f = await window.api.backupNow();
+                toast(`Saved ${f}`);
+              })
+            }
+          >
+            Back up now
+          </button>
+          <button
+            className="btn ghost"
+            onClick={() => window.api.openBackupFolder()}
+          >
+            Open folder
+          </button>
+        </div>
+        <p className="muted small">
+          A backup holds your library, reading progress, categories and
+          extensions (not downloaded chapters). Sync isn't a backup: a mistake
+          syncs to every device, so this keeps copies you can go back to.
+        </p>
+      </Section>
       <Section title="Backup & restore">
         <p className="muted small">
           Uses the same .zip format as LNReader on Android (More → Backup and
@@ -850,7 +934,71 @@ function Repositories() {
     }
   };
   return (
-    <Section>
+    <>
+      <ExtensionUpdates />
+      <RepositoryList repos={repos} url={url} setUrl={setUrl} act={act} />
+    </>
+  );
+}
+
+function ExtensionUpdates() {
+  const { settings: s, update } = useSettings();
+  const count = usePluginUpdateCount();
+  const [checking, setChecking] = useState(false);
+  return (
+    <Section title="Extension updates">
+      <SwitchRow
+        label="Check for extension updates"
+        desc="Every 12 hours; the Browse tab shows how many have an update"
+        checked={s.checkPluginUpdates}
+        onChange={checkPluginUpdates => update({ checkPluginUpdates })}
+      />
+      <SwitchRow
+        label="Install updates automatically"
+        desc="Update extensions without asking when a new version is found"
+        checked={s.autoUpdatePlugins}
+        onChange={autoUpdatePlugins => update({ autoUpdatePlugins })}
+      />
+      <Row
+        icon="update"
+        label="Check now"
+        desc={
+          checking
+            ? 'Checking…'
+            : count
+            ? `${count} extension${
+                count === 1 ? ' has an update' : 's have updates'
+              } (see Browse)`
+            : 'All extensions are up to date'
+        }
+        onClick={async () => {
+          setChecking(true);
+          try {
+            await window.api.checkPluginUpdates();
+          } catch (e) {
+            toast(errorText(e), 'error');
+          } finally {
+            setChecking(false);
+          }
+        }}
+      />
+    </Section>
+  );
+}
+
+function RepositoryList({
+  repos,
+  url,
+  setUrl,
+  act,
+}: {
+  repos: Repository[];
+  url: string;
+  setUrl: (v: string) => void;
+  act: (fn: () => Promise<void>) => Promise<void>;
+}) {
+  return (
+    <Section title="Repositories">
       <p className="muted small">
         Repositories list the extensions you can install in Browse. Only add
         repositories you trust: extensions run as code in the app.

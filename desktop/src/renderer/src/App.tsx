@@ -15,6 +15,7 @@ import { LibraryPage } from './pages/Library';
 import { UpdatesPage } from './pages/Updates';
 import { HistoryPage } from './pages/History';
 import { BrowsePage } from './pages/Browse';
+import { Notices, usePluginUpdateCount } from './updates';
 import { SourcePage } from './pages/Source';
 import { NovelPage } from './pages/Novel';
 import { ReaderPage } from './pages/Reader';
@@ -136,6 +137,7 @@ function Shell() {
   return (
     <div className={`shell nav-${pos} navstyle-${settings.navStyle}`}>
       <SyncPrompt />
+      <Notices go={go} />
       <NavBar current={tab} route={route} go={go} />
       <main className="content" key={stack.length + route.name}>
         <Page
@@ -235,6 +237,7 @@ function NavBar({
   const { settings } = useSettings();
   const tasks = useTasks();
   const updates = useUnreadUpdates();
+  const extensionUpdates = usePluginUpdateCount();
   const active = tasks.find(t => t.status === 'running');
   const queued = tasks.filter(t => t.status === 'queued').length;
   const horizontal =
@@ -258,7 +261,12 @@ function NavBar({
           .filter(t => t.visible)
           .map(t => {
             const info = TAB_INFO[t.id];
-            const badge = t.id === 'updates' && updates > 0 ? updates : 0;
+            const badge =
+              t.id === 'updates'
+                ? updates
+                : t.id === 'browse'
+                ? extensionUpdates
+                : 0;
             return (
               <button
                 key={t.id}

@@ -90,6 +90,7 @@ const SettingsLibraryScreen = ({ navigation }: LibrarySettingsScreenProps) => {
     downloadAheadCount = DEFAULT_DOWNLOAD_AHEAD_COUNT,
     downloadAheadLibraryOnly = true,
     downloadAheadSkipRead = true,
+    downloadAheadWifiOnly = true,
     refreshNovelMetadata,
     setAppSettings,
     smartUpdateSkipCompleted = false,
@@ -439,6 +440,19 @@ const SettingsLibraryScreen = ({ navigation }: LibrarySettingsScreenProps) => {
                 onPress={() =>
                   setAppSettings({
                     downloadAheadLibraryOnly: !downloadAheadLibraryOnly,
+                  })
+                }
+                theme={theme}
+              />
+              <SettingSwitch
+                label={getString('generalSettingsScreen.downloadAheadWifiOnly')}
+                description={getString(
+                  'generalSettingsScreen.downloadAheadWifiOnlyDescription',
+                )}
+                value={downloadAheadWifiOnly}
+                onPress={() =>
+                  setAppSettings({
+                    downloadAheadWifiOnly: !downloadAheadWifiOnly,
                   })
                 }
                 theme={theme}

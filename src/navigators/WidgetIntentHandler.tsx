@@ -7,6 +7,7 @@ import { useLibrarySettings } from '@hooks/persisted';
 import { db } from '@database/db';
 import { getChapter } from '@database/queries/ChapterQueries';
 import { getNovelById } from '@database/queries/NovelQueries';
+import { getHistoryFromDb } from '@database/queries/HistoryQueries';
 import { getRandomLibraryNovelFromDb } from '@database/queries/WidgetQueries';
 import { scheduleWidgetSync, syncWidgets } from '@services/widgets';
 import { navigationRef } from './ShareIntentHandler';
@@ -71,6 +72,20 @@ export const openWidgetLink = async ({ target, params }: WidgetLink) => {
         // Deleted since the widget last synced.
         openTab('Library');
         syncWidgets();
+      }
+      return;
+    }
+    case 'continue': {
+      // App icon shortcut: the last chapter read, else the library.
+      const [last] = await getHistoryFromDb();
+      const novel = last ? getNovelById(last.novelId) : undefined;
+      if (last && novel) {
+        navigationRef.navigate('ReaderStack', {
+          screen: 'Chapter',
+          params: { novel, chapter: last },
+        });
+      } else {
+        openTab('Library');
       }
       return;
     }

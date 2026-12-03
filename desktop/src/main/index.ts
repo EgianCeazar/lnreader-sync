@@ -12,7 +12,8 @@ import {
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { AppSettings } from '@shared/settings';
-import type { Api, PluginItem } from '@shared/types';
+import type { Api, ContinueHint, PluginItem } from '@shared/types';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { Db } from './db';
 import { Library } from './library';
 import { PluginManager } from './plugins/manager';
@@ -25,6 +26,7 @@ import { SettingsStore } from './settings';
 import { sleep, TaskQueue } from './tasks';
 import { initLog, logDir, logError } from './log';
 import { loadWindowState, trackWindowState } from './windowState';
+import { Updater } from './updater';
 import appIcon from '../../resources/icon.png?asset';
 
 const DOH_SERVERS: Record<AppSettings['doh'], string | null> = {
@@ -145,7 +147,10 @@ app.whenReady().then(() => {
   const library = new Library(db, plugins, join(dataDir, 'novels'));
   const sync = new SyncManager(
     db,
-    () => mainWindow?.webContents.send('sync:applied'),
+    () => {
+      mainWindow?.webContents.send('sync:applied');
+      offerContinue();
+    },
     {
       // Extensions and repositories follow the user across devices.
       async list(kind) {
@@ -326,6 +331,134 @@ app.whenReady().then(() => {
     });
   };
 
+  // ---------- app updates ----------
+  const updater = new Updater(s => send('update:state', s));
+  updater.setAutomatic(settings.get().autoUpdate);
+  settings.onChange((s, patch) => {
+    if (patch.autoUpdate !== undefined) updater.setAutomatic(s.autoUpdate);
+  });
+
+  // ---------- extension updates ----------
+  let pluginUpdateCount = 0;
+  const countPluginUpdates = () => {
+    pluginUpdateCount = availableCache
+      ? plugins.listInstalled(availableCache.plugins).filter(p => p.hasUpdate)
+          .length
+      : 0;
+    send('plugins:updates', pluginUpdateCount);
+    return pluginUpdateCount;
+  };
+  const checkPluginUpdates = async () => {
+    const urls = db
+      .listRepositories()
+      .filter(r => r.enabled)
+      .map(r => r.url);
+    availableCache = await plugins.fetchRepositories(urls);
+    if (settings.get().autoUpdatePlugins) {
+      const byId = new Map(availableCache.plugins.map(p => [p.id, p]));
+      for (const p of plugins.listInstalled(availableCache.plugins)) {
+        const item = p.hasUpdate && byId.get(p.id);
+        if (!item) continue;
+        try {
+          await plugins.install(item);
+          sync.changed();
+        } catch (e) {
+          console.error(`extension update ${p.id} failed`, e);
+        }
+      }
+    }
+    return countPluginUpdates();
+  };
+  const PLUGIN_CHECK_MS = 12 * 3600 * 1000;
+  setTimeout(() => {
+    if (settings.get().checkPluginUpdates)
+      checkPluginUpdates().catch(e => console.warn('extension check', e));
+  }, 30 * 1000);
+  setInterval(() => {
+    if (settings.get().checkPluginUpdates)
+      checkPluginUpdates().catch(e => console.warn('extension check', e));
+  }, PLUGIN_CHECK_MS);
+
+  // ---------- continue where another device left off ----------
+  // The newest history entry, when it isn't the last chapter opened here,
+  // was read on another device.
+  const meta = synced.store;
+  if (meta.getMeta('lastLocalChapter') === null) {
+    // First run with this feature: what's in history now isn't news.
+    const top = db.getHistory(1)[0];
+    meta.setMeta('lastLocalChapter', String(top?.chapterId ?? 0));
+  }
+  let lastOffered = 0;
+  const continueHint = (): ContinueHint | null => {
+    if (!settings.get().continuePrompt) return null;
+    const top = db.getHistory(1)[0];
+    if (!top) return null;
+    const id = top.chapterId;
+    if (
+      String(id) === meta.getMeta('lastLocalChapter') ||
+      String(id) === meta.getMeta('continueDismissed')
+    )
+      return null;
+    return {
+      chapterId: id,
+      chapterName: top.chapterName,
+      novelId: top.novelId,
+      novelName: top.novelName,
+      pluginId: top.pluginId,
+      cover: top.cover ?? null,
+      progress: top.progress ?? null,
+    };
+  };
+  function offerContinue() {
+    const hint = continueHint();
+    if (hint && hint.chapterId !== lastOffered) {
+      lastOffered = hint.chapterId;
+      send('sync:continue', hint);
+    }
+  }
+
+  // ---------- automatic backups ----------
+  const AUTO_BACKUP_PREFIX = 'LNReader-auto-backup-';
+  const backupFolder = () =>
+    settings.get().backupFolder ||
+    join(app.getPath('documents'), 'LNReader Backups');
+  const backupNow = () => {
+    const dir = backupFolder();
+    mkdirSync(dir, { recursive: true });
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    const file = exportBackup(
+      join(dir, `${AUTO_BACKUP_PREFIX}${stamp}.zip`),
+      db,
+      plugins,
+      pluginsDir,
+      app.getVersion(),
+    );
+    settings.set({ lastAutoBackup: new Date().toISOString() });
+    // Keep the newest few automatic backups (names sort by date).
+    const keep = Math.max(1, settings.get().backupKeep);
+    const old = readdirSync(dir)
+      .filter(n => n.startsWith(AUTO_BACKUP_PREFIX) && n.endsWith('.zip'))
+      .sort()
+      .reverse()
+      .slice(keep);
+    for (const n of old) rmSync(join(dir, n), { force: true });
+    return file;
+  };
+  const backupIfDue = () => {
+    const { autoBackup, lastAutoBackup } = settings.get();
+    if (autoBackup === 'off') return;
+    const every = (autoBackup === 'daily' ? 1 : 7) * 24 * 3600 * 1000;
+    const last = lastAutoBackup ? Date.parse(lastAutoBackup) : 0;
+    if (Date.now() - last < every) return;
+    try {
+      backupNow();
+    } catch (e) {
+      console.error('automatic backup failed', e);
+    }
+  };
+  setTimeout(backupIfDue, 60 * 1000);
+  setInterval(backupIfDue, 3600 * 1000);
+
   // Library updates on launch and every N hours while the app is open.
   setTimeout(() => {
     if (settings.get().updateOnLaunch) updateLibrary();
@@ -385,11 +518,13 @@ app.whenReady().then(() => {
     async installPlugin(item) {
       const installed = await plugins.install(item);
       sync.changed();
+      countPluginUpdates();
       return installed;
     },
     async uninstallPlugin(id) {
       plugins.uninstall(id);
       sync.changed();
+      countPluginUpdates();
     },
     popularNovels: async (id, page, latest) => {
       const p = await plugins.get(id);
@@ -454,6 +589,7 @@ app.whenReady().then(() => {
 
     async getChapterContent(id) {
       const content = await library.getChapterContent(id);
+      meta.setMeta('lastLocalChapter', String(id));
       try {
         downloadAhead(id);
       } catch (e) {
@@ -548,6 +684,33 @@ app.whenReady().then(() => {
     async openLogFolder() {
       await shell.openPath(logDir(dataDir));
     },
+    getUpdateState: async () => updater.current,
+    checkForUpdates: () => updater.check(),
+    async installUpdate() {
+      updater.install();
+    },
+    checkPluginUpdates: () => checkPluginUpdates(),
+    getPluginUpdateCount: async () => pluginUpdateCount,
+    getContinueHint: async () => continueHint(),
+    async dismissContinueHint(chapterId) {
+      meta.setMeta('continueDismissed', String(chapterId));
+    },
+    async chooseBackupFolder() {
+      const res = await dialog.showOpenDialog(mainWindow!, {
+        title: 'Folder for automatic backups',
+        defaultPath: backupFolder(),
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      if (res.canceled || !res.filePaths[0]) return null;
+      settings.set({ backupFolder: res.filePaths[0] });
+      return res.filePaths[0];
+    },
+    backupNow: async () => backupNow(),
+    async openBackupFolder() {
+      mkdirSync(backupFolder(), { recursive: true });
+      await shell.openPath(backupFolder());
+    },
+    getBackupFolder: async () => backupFolder(),
     getAppInfo: async () => ({
       version: app.getVersion(),
       electron: process.versions.electron,

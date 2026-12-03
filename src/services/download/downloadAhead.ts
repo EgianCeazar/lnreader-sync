@@ -7,6 +7,16 @@ import {
 } from '@hooks/persisted/useSettings';
 import { backgroundTasks } from '@services/backgroundTasks';
 import { getMMKVObject } from '@utils/mmkv/mmkv';
+import { getNetworkStateAsync, NetworkStateType } from 'expo-network';
+
+const onUnmeteredNetwork = async () => {
+  try {
+    const { type } = await getNetworkStateAsync();
+    return type === NetworkStateType.WIFI || type === NetworkStateType.ETHERNET;
+  } catch {
+    return false;
+  }
+};
 
 /**
  * With "Download ahead while reading" on, makes sure the next few chapters
@@ -21,6 +31,12 @@ export const downloadAhead = async (
   if (!settings?.downloadAhead || novel.isLocal) return;
   if ((settings.downloadAheadLibraryOnly ?? true) && !novel.inLibrary) return;
   if (chapter.position == null) return;
+  if (
+    (settings.downloadAheadWifiOnly ?? true) &&
+    !(await onUnmeteredNetwork())
+  ) {
+    return;
+  }
 
   const count = Math.min(
     50,

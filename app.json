@@ -38,6 +38,7 @@
       ],
       "expo-web-browser",
       "./plugins/withReaderAssets",
+      "./plugins/withAppShortcuts",
       [
         "expo-build-properties",
         {
@@ -55,7 +56,7 @@
       "expo-image"
     ],
     "android": {
-      "versionCode": 4196359,
+      "versionCode": 4196360,
       "package": "com.rajarsheechatterjee.LNReader.sync",
       "adaptiveIcon": {
         "foregroundImage": "./assets/native/ic_launcher_foreground.png",
