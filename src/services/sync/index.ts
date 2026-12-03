@@ -3,8 +3,11 @@
 //
 // When sync runs:
 //  * the app comes to the front: quick check (one tiny Drive request)
-//  * every minute while the app is open: quick check
+//  * every 10 seconds while the app is open: quick check
+//  * a few seconds after a library change, read/unread, bookmark or category
+//    change (found by a local check every 3 s; no network until there is one)
 //  * a few seconds after a chapter is finished or the reader is closed
+//  * reading progress while reading: at most once a minute
 //  * when the app goes to the background
 import { Alert, AppState, type AppStateStatus } from 'react-native';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
@@ -15,8 +18,10 @@ import { AndroidStore } from './androidStore';
 
 export { DRIVE_SCOPE as SYNC_DRIVE_SCOPE };
 
-const QUICK_MS = 60 * 1000;
-const SOON_MS = 3 * 1000;
+const QUICK_MS = 10 * 1000;
+const LOCAL_MS = 3 * 1000;
+const PROGRESS_MS = 60 * 1000;
+const SOON_MS = 2 * 1000;
 
 export const syncStore = new AndroidStore();
 const engine = new SyncEngine(syncStore, 'LNReader Android');
@@ -62,13 +67,17 @@ export async function getSyncStatus(): Promise<SyncStatus> {
   };
 }
 
-const dirtyCount = async () => {
+const countDirty = async (where = '') => {
   const { db } = await import('@database/db');
   return (
-    ((await db.execute('SELECT COUNT(*) AS n FROM SyncDirty')).rows?.[0]
-      ?.n as number) ?? 0
+    ((await db.execute(`SELECT COUNT(*) AS n FROM SyncDirty ${where}`))
+      .rows?.[0]?.n as number) ?? 0
   );
 };
+const dirtyCount = () => countDirty();
+/** Unsent changes that should reach the other devices right away. */
+const urgentDirtyCount = () =>
+  countDirty("WHERE fields NOT IN ('progress', 'readTime')");
 
 let configured = false;
 const configure = () => {
@@ -121,12 +130,18 @@ export async function disableSync() {
 }
 
 let running: Promise<SyncResult> | null = null;
+let lastSent = 0;
 
 function run(quick: boolean): Promise<SyncResult> {
   if (!running) {
     running = (async () => {
       try {
-        await syncStore.drainDirty(engine);
+        // Quick checks leave scroll progress for the next full sync, so
+        // reading doesn't upload every few seconds.
+        if (!quick || (await urgentDirtyCount()) > 0) {
+          await syncStore.drainDirty(engine);
+          lastSent = Date.now();
+        }
         const result = quick
           ? await engine.quickSync(transport)
           : await engine.sync(transport);
@@ -164,6 +179,7 @@ export function requestSyncSoon() {
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
+let localTimer: ReturnType<typeof setInterval> | null = null;
 let appStateSub: { remove(): void } | null = null;
 
 function startAutoSync() {
@@ -173,6 +189,21 @@ function startAutoSync() {
   timer = setInterval(() => {
     if (AppState.currentState === 'active') quick();
   }, QUICK_MS);
+  localTimer = setInterval(async () => {
+    if (running || AppState.currentState !== 'active') return;
+    try {
+      if ((await urgentDirtyCount()) > 0) {
+        run(false).catch(() => {});
+      } else if (
+        Date.now() - lastSent > PROGRESS_MS &&
+        (await dirtyCount()) > 0
+      ) {
+        run(false).catch(() => {});
+      }
+    } catch {
+      // database busy: try again on the next tick
+    }
+  }, LOCAL_MS);
   appStateSub = AppState.addEventListener('change', (s: AppStateStatus) => {
     if (s === 'active') quick();
     // Leaving the app: send everything that was read.
@@ -184,9 +215,10 @@ function startAutoSync() {
 function stopAutoSync() {
   active = false;
   if (timer) clearInterval(timer);
+  if (localTimer) clearInterval(localTimer);
   if (soonTimer) clearTimeout(soonTimer);
   appStateSub?.remove();
-  timer = soonTimer = null;
+  timer = localTimer = soonTimer = null;
   appStateSub = null;
 }
 

@@ -1,7 +1,7 @@
 {
   "name": "lnreader-desktop",
   "productName": "LNReader Desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Desktop companion for LNReader: same plugins, same library format.",
   "main": "out/main/index.js",
   "license": "MIT",
@@ -56,6 +56,7 @@
     "urlencode": "^2.0.0"
   },
   "devDependencies": {
+    "@mdi/js": "^7.4.47",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

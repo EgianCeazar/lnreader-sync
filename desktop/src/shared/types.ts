@@ -1,5 +1,6 @@
 // Types shared by the main process (Node) and the renderer (React).
 // Field names deliberately match LNReader's database and backup format.
+import type { AppSettings } from './settings';
 
 export interface PluginItem {
   id: string;
@@ -110,6 +111,61 @@ export interface HistoryEntry {
   cover: string | null;
 }
 
+export interface UpdateEntry {
+  chapterId: number;
+  chapterName: string;
+  updatedTime: string;
+  unread: boolean;
+  isDownloaded: boolean;
+  bookmark: boolean;
+  novelId: number;
+  novelName: string;
+  pluginId: string;
+  path: string;
+  cover: string | null;
+}
+
+export interface DownloadGroup {
+  novelId: number;
+  novelName: string;
+  pluginId: string;
+  path: string;
+  cover: string | null;
+  chapters: number;
+  read: number;
+}
+
+export interface Stats {
+  novels: number;
+  chaptersTotal: number;
+  chaptersRead: number;
+  chaptersUnread: number;
+  chaptersDownloaded: number;
+  sources: number;
+  /** Seconds spent in the reader (with time tracking on). */
+  timeSpent: number;
+  statuses: { name: string; count: number }[];
+  genres: { name: string; count: number }[];
+  bySource: { name: string; count: number }[];
+}
+
+export interface Task {
+  id: number;
+  kind: 'update' | 'download';
+  title: string;
+  done: number;
+  total: number;
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+  detail?: string;
+}
+
+export interface AppInfo {
+  version: string;
+  electron: string;
+  chrome: string;
+  dataDir: string;
+}
+
 export interface SyncStatus {
   enabled: boolean;
   mode: 'drive' | 'folder' | null;
@@ -174,6 +230,39 @@ export interface Api {
   toggleBookmark(id: number): Promise<void>;
   getHistory(): Promise<HistoryEntry[]>;
 
+  // updates, downloads, tasks
+  /** Queues a library update; only novels in categoryId when given. */
+  updateLibrary(categoryId?: number): Promise<void>;
+  getUpdates(): Promise<UpdateEntry[]>;
+  clearUpdates(): Promise<void>;
+  getTasks(): Promise<Task[]>;
+  cancelTask(id: number): Promise<void>;
+  clearFinishedTasks(): Promise<void>;
+  /** Queues chapter downloads in the task queue. */
+  queueDownloads(chapterIds: number[], title: string): Promise<void>;
+  getDownloads(): Promise<DownloadGroup[]>;
+  deleteDownloads(chapterIds: number[]): Promise<void>;
+  deleteNovelDownloads(novelId: number): Promise<void>;
+  /** Deletes downloaded files of chapters already read. Returns how many. */
+  deleteReadDownloads(): Promise<number>;
+
+  // categories
+  renameCategory(id: number, name: string): Promise<void>;
+  moveCategory(id: number, direction: -1 | 1): Promise<void>;
+
+  // settings, stats, advanced
+  getSettings(): Promise<AppSettings>;
+  setSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
+  getStats(): Promise<Stats>;
+  addReadingTime(chapterId: number, seconds: number): Promise<void>;
+  /** Removes novels (and their downloads) that aren't in the library. */
+  clearCachedNovels(): Promise<number>;
+  reindexDatabase(): Promise<void>;
+  clearWebData(): Promise<void>;
+  openDataFolder(): Promise<void>;
+  getAppInfo(): Promise<AppInfo>;
+  openExternal(url: string): Promise<void>;
+
   // reader
   getChapterContent(chapterId: number): Promise<ChapterContent>;
   saveProgress(chapterId: number, progress: number): Promise<void>;
@@ -204,6 +293,10 @@ declare global {
     api: Api & {
       /** Called when another device's changes were applied. Returns an unsubscribe function. */
       onSyncApplied(cb: () => void): () => void;
+      /** Task queue changed (progress, new task...). */
+      onTasksChanged(cb: (tasks: Task[]) => void): () => void;
+      /** New chapters arrived from a library update. */
+      onLibraryUpdated(cb: () => void): () => void;
     };
   }
 }

@@ -10,7 +10,7 @@
 >   next to the official LNReader as "LNReader Sync") and the Windows installer
 >   for the PC app.
 > - **Use it:** open the app, tap **Sign in with Google** when asked (or Settings →
->   Backup → Turn on sync on the phone, Settings → Sync on the PC). Use the same
+>   Backup → Turn on sync on the phone, Settings → Sync & backup on the PC). Use the same
 >   Google account on both.
 > - [Privacy policy](PRIVACY.md) · [Build the Android app](BUILD_ANDROID.md) ·
 >   [Google Cloud setup (for developers)](GOOGLE_SETUP.md)

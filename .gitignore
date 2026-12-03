@@ -122,3 +122,5 @@ desktop/tests/out/
 desktop/src/main/sync/google-client.json
 keys/
 *.apk
+# Desktop installer icon (electron-builder reads desktop/build/icon.png)
+!desktop/build/

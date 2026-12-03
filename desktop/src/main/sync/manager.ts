@@ -3,9 +3,10 @@
 //
 // When sync runs:
 //  * the app window gets focus (you sit down at the PC): quick check
-//  * every minute while the window has focus: quick check (one tiny request)
-//  * a few seconds after you leave a chapter: full sync (sends your progress)
-//  * ~10 s after any other change, every 15 minutes, and when the app closes
+//  * every 10 seconds while the window has focus: quick check (one tiny request)
+//  * ~2 s after a change (library, read state, extensions...) or leaving a chapter
+//  * reading progress while reading: at most every 30 s
+//  * every 15 minutes, and when the app closes
 import { hostname } from 'node:os';
 import type { SyncStatus } from '@shared/types';
 import type { SyncResult, SyncTransport } from '../../sync/engine';
@@ -15,9 +16,10 @@ import { DesktopSync, type ItemAdapter } from './desktopSync';
 import { FolderTransport } from './folder';
 import { GoogleAuth, type OAuthClient } from './googleAuth';
 
-const QUICK_MS = 60 * 1000;
+const QUICK_MS = 10 * 1000;
 const FULL_MS = 15 * 60 * 1000;
-const CHANGE_DEBOUNCE_MS = 10 * 1000;
+const CHANGE_DEBOUNCE_MS = 2 * 1000;
+const PROGRESS_DEBOUNCE_MS = 30 * 1000;
 const SOON_DEBOUNCE_MS = 2 * 1000;
 
 /**
@@ -182,6 +184,11 @@ export class SyncManager {
   /** Call after any recorded local change. */
   changed() {
     this.schedule(CHANGE_DEBOUNCE_MS);
+  }
+
+  /** Scroll progress changed: sent with the next sync, or within 30 s. */
+  progressChanged() {
+    if (!this.debounce) this.schedule(PROGRESS_DEBOUNCE_MS);
   }
 
   /** The reader was closed or the chapter changed: send progress now. */

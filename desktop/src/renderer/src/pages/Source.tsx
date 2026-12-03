@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { NovelItem } from '@shared/types';
 import type { Navigate } from '../App';
 import { NovelCard } from '../components';
+import { useSettings } from '../state';
+import { IconButton, PageHeader, SearchBox, Segmented } from '../ui';
 
 type Mode =
   | { kind: 'popular' }
@@ -12,11 +14,14 @@ export function SourcePage({
   pluginId,
   pluginName,
   go,
+  back,
 }: {
   pluginId: string;
   pluginName: string;
   go: Navigate;
+  back?: () => void;
 }) {
+  const { settings } = useSettings();
   const [mode, setMode] = useState<Mode>({ kind: 'popular' });
   const [items, setItems] = useState<NovelItem[]>([]);
   const [page, setPage] = useState(1);
@@ -25,6 +30,7 @@ export function SourcePage({
   const [error, setError] = useState<string | null>(null);
   const [term, setTerm] = useState('');
   const request = useRef(0);
+  const sentinel = useRef<HTMLDivElement>(null);
 
   const load = async (m: Mode, p: number) => {
     const id = ++request.current;
@@ -58,10 +64,31 @@ export function SourcePage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 
+  // Infinite scroll: load the next page when the end comes into view.
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el) return;
+    const obs = new IntersectionObserver(entries => {
+      if (
+        entries[0].isIntersecting &&
+        !loading &&
+        !done &&
+        !error &&
+        items.length
+      )
+        load(mode, page + 1);
+    });
+    obs.observe(el);
+    return () => obs.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, done, error, items.length, page, mode]);
+
+  const display =
+    settings.libraryDisplay === 'list' ? 'list' : settings.libraryDisplay;
+
   return (
-    <div>
-      <header className="page-header">
-        <h1>{pluginName}</h1>
+    <div className="page">
+      <PageHeader title={pluginName} back={back}>
         <form
           onSubmit={e => {
             e.preventDefault();
@@ -72,34 +99,32 @@ export function SourcePage({
             );
           }}
         >
-          <input
-            className="search"
-            placeholder={`Search ${pluginName}…`}
+          <SearchBox
             value={term}
-            onChange={e => setTerm(e.target.value)}
+            onChange={v => {
+              setTerm(v);
+              if (!v && mode.kind === 'search') setMode({ kind: 'popular' });
+            }}
+            placeholder={`Search ${pluginName} (Enter)`}
           />
         </form>
-        <div className="tabs">
-          <button
-            className={mode.kind === 'popular' ? 'on' : ''}
-            onClick={() => setMode({ kind: 'popular' })}
-          >
-            Popular
-          </button>
-          <button
-            className={mode.kind === 'latest' ? 'on' : ''}
-            onClick={() => setMode({ kind: 'latest' })}
-          >
-            Latest
-          </button>
-        </div>
-        <button
-          className="btn small ghost"
+        <Segmented
+          value={mode.kind === 'search' ? ('search' as const) : mode.kind}
+          onChange={v => v !== 'search' && setMode({ kind: v })}
+          options={[
+            { value: 'popular', label: 'Popular' },
+            { value: 'latest', label: 'Latest' },
+            ...(mode.kind === 'search'
+              ? [{ value: 'search' as const, label: 'Search' }]
+              : []),
+          ]}
+        />
+        <IconButton
+          icon="web"
+          title="Open in browser"
           onClick={() => window.api.openInBrowser(pluginId)}
-        >
-          Open in browser
-        </button>
-      </header>
+        />
+      </PageHeader>
       {error && (
         <div className="error-box">
           <p>{error}</p>
@@ -107,36 +132,41 @@ export function SourcePage({
             If the site shows a Cloudflare or captcha check, open it in the
             browser, pass the check, close the window and retry.
           </p>
-          <button
-            className="btn small"
-            onClick={() => window.api.openInBrowser(pluginId)}
-          >
-            Open in browser
-          </button>{' '}
-          <button className="btn small ghost" onClick={() => load(mode, page)}>
-            Retry
-          </button>
+          <div className="actions">
+            <button
+              className="btn small"
+              onClick={() => window.api.openInBrowser(pluginId)}
+            >
+              Open in browser
+            </button>
+            <button
+              className="btn small ghost"
+              onClick={() => load(mode, page)}
+            >
+              Retry
+            </button>
+          </div>
         </div>
       )}
-      <div className="grid">
+      <div
+        className={display === 'list' ? 'novel-list' : 'grid'}
+        style={
+          { '--cover-w': settings.coverSize + 'px' } as React.CSSProperties
+        }
+      >
         {items.map(n => (
           <NovelCard
             key={n.path}
             name={n.name}
             cover={n.cover}
             pluginId={pluginId}
+            display={display}
             onClick={() => go({ name: 'novel', pluginId, path: n.path })}
           />
         ))}
       </div>
+      <div ref={sentinel} className="sentinel" />
       {loading && <p className="muted center">Loading…</p>}
-      {!loading && !error && items.length > 0 && !done && (
-        <div className="center">
-          <button className="btn" onClick={() => load(mode, page + 1)}>
-            Load more
-          </button>
-        </div>
-      )}
       {!loading && !error && items.length === 0 && (
         <p className="muted center">No results.</p>
       )}

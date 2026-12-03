@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  nativeTheme,
   net,
   protocol,
   session,
@@ -10,15 +11,36 @@ import {
 } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { AppSettings } from '@shared/settings';
 import type { Api, PluginItem } from '@shared/types';
 import { Db } from './db';
 import { Library } from './library';
 import { PluginManager } from './plugins/manager';
-import { initUserAgent } from './plugins/fetch';
+import { initUserAgent, setUserAgent } from './plugins/fetch';
 import { store } from './plugins/storage';
 import { openSiteWindow } from './plugins/webview';
 import { exportBackup, importBackup } from './backup';
 import { SyncManager } from './sync/manager';
+import { SettingsStore } from './settings';
+import { sleep, TaskQueue } from './tasks';
+import appIcon from '../../resources/icon.png?asset';
+
+const DOH_SERVERS: Record<AppSettings['doh'], string | null> = {
+  off: null,
+  cloudflare: 'https://cloudflare-dns.com/dns-query',
+  google: 'https://dns.google/dns-query',
+  adguard: 'https://dns.adguard-dns.com/dns-query',
+  quad9: 'https://dns.quad9.net/dns-query',
+};
+
+function applyDoh(mode: AppSettings['doh']) {
+  const server = DOH_SERVERS[mode];
+  app.configureHostResolver(
+    server
+      ? { secureDnsMode: 'secure', secureDnsServers: [server] }
+      : { secureDnsMode: 'automatic' },
+  );
+}
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -33,10 +55,11 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 860,
-    minWidth: 800,
-    minHeight: 560,
-    backgroundColor: '#14161a',
+    minWidth: 720,
+    minHeight: 520,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1b1f' : '#fefbff',
     title: 'LNReader Desktop',
+    icon: appIcon,
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -66,7 +89,18 @@ app.whenReady().then(() => {
   const dataDir = app.getPath('userData');
   const pluginsDir = join(dataDir, 'plugins');
   const db = new Db(join(dataDir, 'lnreader.db'));
-  initUserAgent();
+  const settings = new SettingsStore(join(dataDir, 'settings.json'));
+  const send = (channel: string, payload?: unknown) =>
+    mainWindow?.webContents.send(channel, payload);
+  const tasks = new TaskQueue(list => send('tasks:changed', list));
+  initUserAgent(settings.get().userAgent);
+  applyDoh(settings.get().doh);
+  nativeTheme.themeSource = settings.get().themeMode;
+  settings.onChange((s, patch) => {
+    if (patch.userAgent !== undefined) setUserAgent(s.userAgent);
+    if (patch.doh !== undefined) applyDoh(s.doh);
+    if (patch.themeMode !== undefined) nativeTheme.themeSource = s.themeMode;
+  });
   store.open(join(dataDir, 'plugin-storage.json'));
   const plugins = new PluginManager(pluginsDir);
   plugins.loadAll();
@@ -112,14 +146,105 @@ app.whenReady().then(() => {
   let availableCache: Awaited<ReturnType<Api['listAvailablePlugins']>> | null =
     null;
   /** Records a local change for sync and schedules a sync. */
-  const track = async (fn: () => Promise<void>) => {
+  const track = async (fn: () => Promise<void>, progressOnly = false) => {
     try {
       await fn();
-      sync.changed();
+      if (progressOnly) sync.progressChanged();
+      else sync.changed();
     } catch (e) {
       console.error('sync record failed', e);
     }
   };
+
+  /** Downloads chapters one by one in the task queue. */
+  const queueDownloads = (ids: number[], title: string) => {
+    const pending = ids.filter(id => !db.getChapter(id)?.isDownloaded);
+    if (!pending.length) return;
+    tasks.add('download', title, pending.length, async ctx => {
+      let failed = 0;
+      for (const [i, id] of pending.entries()) {
+        const chapter = db.getChapter(id);
+        ctx.progress(i, chapter?.name);
+        if (!chapter || chapter.isDownloaded) continue;
+        const r = await library.downloadChapters([id]);
+        failed += r.failed;
+        const cooldown = settings.get().downloadCooldown;
+        if (cooldown > 0 && i < pending.length - 1)
+          await sleep(cooldown * 1000);
+      }
+      ctx.progress(
+        pending.length,
+        failed ? `${failed} chapter(s) failed` : 'Finished',
+      );
+      send('library:updated');
+    });
+  };
+
+  /** Checks library novels for new chapters (Updates screen). */
+  const updateLibrary = (categoryId?: number) => {
+    if (tasks.has('update')) return;
+    const s = settings.get();
+    let novels = db.getLibrary();
+    if (categoryId !== undefined) {
+      novels = novels.filter(n => n.categoryIds.includes(categoryId));
+    } else {
+      if (s.updateIncludeCategories.length)
+        novels = novels.filter(n =>
+          n.categoryIds.some(c => s.updateIncludeCategories.includes(c)),
+        );
+      novels = novels.filter(
+        n => !n.categoryIds.some(c => s.updateExcludeCategories.includes(c)),
+      );
+    }
+    if (s.updateSkipCompleted)
+      novels = novels.filter(n => !/complet/i.test(n.status ?? ''));
+    if (s.updateSkipUnread) novels = novels.filter(n => n.chaptersUnread === 0);
+    if (s.updateSkipNotStarted)
+      novels = novels.filter(n => n.chaptersUnread < n.totalChapters);
+    const title =
+      categoryId !== undefined
+        ? `Updating ${
+            db.getCategories().find(c => c.id === categoryId)?.name ??
+            'category'
+          }`
+        : 'Updating library';
+    tasks.add('update', title, novels.length, async ctx => {
+      let found = 0;
+      let failed = 0;
+      const fresh: number[] = [];
+      for (const [i, n] of novels.entries()) {
+        ctx.progress(i, n.name);
+        try {
+          const r = await library.updateNovel(n.id);
+          found += r.newChapterIds.length;
+          fresh.push(...r.newChapterIds);
+          if (r.newChapterIds.length) send('library:updated');
+        } catch {
+          failed++;
+        }
+      }
+      settings.set({ lastLibraryUpdate: new Date().toISOString() });
+      ctx.progress(
+        novels.length,
+        `${found} new chapter${found === 1 ? '' : 's'}` +
+          (failed ? `, ${failed} novel(s) failed` : ''),
+      );
+      send('library:updated');
+      if (settings.get().autoDownloadNew && fresh.length)
+        queueDownloads(fresh, 'New chapters');
+    });
+  };
+
+  // Library updates on launch and every N hours while the app is open.
+  setTimeout(() => {
+    if (settings.get().updateOnLaunch) updateLibrary();
+  }, 5000);
+  setInterval(() => {
+    const { autoUpdateHours, lastLibraryUpdate } = settings.get();
+    if (!autoUpdateHours) return;
+    const last = lastLibraryUpdate ? Date.parse(lastLibraryUpdate) : 0;
+    if (Date.now() - last >= autoUpdateHours * 3600 * 1000) updateLibrary();
+  }, 10 * 60 * 1000);
 
   // Covers and chapter images: fetched here so each source gets the headers
   // (Referer, cookies...) its plugin asks for.
@@ -229,8 +354,10 @@ app.whenReady().then(() => {
 
     getChapterContent: id => library.getChapterContent(id),
     async saveProgress(id, progress) {
+      // Incognito mode: reading leaves no history or progress.
+      if (settings.get().incognito) return;
       const before = db.getChapter(id);
-      db.saveProgress(id, progress);
+      db.saveProgress(id, progress, settings.get().reader.markReadAt);
       const after = db.getChapter(id);
       // Opening a chapter or moving forward is a change worth syncing.
       if (
@@ -240,12 +367,85 @@ app.whenReady().then(() => {
           before.unread !== after.unread ||
           !before.readTime)
       ) {
-        await track(() =>
-          synced.recordChapters([id], ['unread', 'progress', 'readTime']),
+        const finished = before.unread && !after.unread;
+        await track(
+          () => synced.recordChapters([id], ['unread', 'progress', 'readTime']),
+          !finished,
         );
       }
     },
     downloadChapters: ids => library.downloadChapters(ids),
+
+    async updateLibrary(categoryId) {
+      updateLibrary(categoryId);
+    },
+    getUpdates: async () => db.getUpdates(),
+    async clearUpdates() {
+      db.clearUpdates();
+    },
+    getTasks: async () => tasks.list(),
+    async cancelTask(id) {
+      tasks.cancel(id);
+    },
+    async clearFinishedTasks() {
+      tasks.clearFinished();
+    },
+    async queueDownloads(ids, title) {
+      queueDownloads(ids, title);
+    },
+    getDownloads: async () => db.getDownloads(),
+    async deleteDownloads(ids) {
+      for (const id of ids) library.deleteDownload(id);
+    },
+    async deleteNovelDownloads(novelId) {
+      for (const id of db.downloadedChapterIds(novelId))
+        library.deleteDownload(id);
+    },
+    async deleteReadDownloads() {
+      const ids = db.downloadedChapterIds(undefined, true);
+      for (const id of ids) library.deleteDownload(id);
+      return ids.length;
+    },
+
+    async renameCategory(id, name) {
+      if (name.trim()) db.renameCategory(id, name.trim());
+    },
+    async moveCategory(id, direction) {
+      db.moveCategory(id, direction);
+    },
+
+    getSettings: async () => settings.get(),
+    setSettings: async patch => settings.set(patch),
+    getStats: async () => db.getStats(),
+    async addReadingTime(chapterId, seconds) {
+      const s = settings.get();
+      if (s.timeTracking && !s.incognito && seconds > 0 && seconds < 3600)
+        db.addReadingTime(chapterId, seconds);
+    },
+    async clearCachedNovels() {
+      const removed = db.deleteNonLibraryNovels();
+      for (const n of removed) library.deleteNovelFiles(n.pluginId, n.id);
+      return removed.length;
+    },
+    async reindexDatabase() {
+      db.reindex();
+    },
+    async clearWebData() {
+      await session.defaultSession.clearStorageData();
+      await session.defaultSession.clearCache();
+    },
+    async openDataFolder() {
+      await shell.openPath(dataDir);
+    },
+    getAppInfo: async () => ({
+      version: app.getVersion(),
+      electron: process.versions.electron,
+      chrome: process.versions.chrome,
+      dataDir,
+    }),
+    async openExternal(url) {
+      if (/^https?:\/\//.test(url)) await shell.openExternal(url);
+    },
 
     async importBackup() {
       const res = await dialog.showOpenDialog(mainWindow!, {

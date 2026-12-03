@@ -5,10 +5,13 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import type {
   Category,
   Chapter,
+  DownloadGroup,
   HistoryEntry,
   LibraryNovel,
   Novel,
   Repository,
+  Stats,
+  UpdateEntry,
 } from '@shared/types';
 
 export const DEFAULT_CATEGORY_ID = 1;
@@ -161,6 +164,7 @@ export class Db {
     this.db = new DatabaseSync(file);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
     this.db.exec(SCHEMA);
+    this.migrate();
     this.db
       .prepare('INSERT OR IGNORE INTO Repository (url, enabled) VALUES (?, 1)')
       .run(DEFAULT_REPOSITORY);
@@ -168,6 +172,17 @@ export class Db {
 
   close() {
     this.db.close();
+  }
+
+  private migrate() {
+    const version =
+      (this.get('PRAGMA user_version')?.user_version as number) ?? 0;
+    if (version < 1) {
+      // Older builds stamped every fetched chapter as "updated"; the Updates
+      // screen should only list chapters found by a library update.
+      this.db.exec('UPDATE Chapter SET updatedTime = NULL');
+      this.db.exec('PRAGMA user_version = 1');
+    }
   }
 
   transaction<T>(fn: () => T): T {
@@ -227,6 +242,23 @@ export class Db {
       sort ?? (max!.m as number) + 1,
     );
     return Number(res.lastInsertRowid);
+  }
+  renameCategory(id: number, name: string) {
+    if (id <= 2) throw new Error('Built-in categories cannot be renamed');
+    this.run('UPDATE Category SET name = ? WHERE id = ?', name, id);
+  }
+  /** Moves a category one place up (-1) or down (1). */
+  moveCategory(id: number, direction: -1 | 1) {
+    const cats = this.getCategories();
+    const i = cats.findIndex(c => c.id === id);
+    const j = i + direction;
+    if (i < 0 || j < 0 || j >= cats.length) return;
+    [cats[i], cats[j]] = [cats[j], cats[i]];
+    this.transaction(() =>
+      cats.forEach((c, k) =>
+        this.run('UPDATE Category SET sort = ? WHERE id = ?', k + 1, c.id),
+      ),
+    );
   }
   deleteCategory(id: number) {
     if (id <= 2) throw new Error('Built-in categories cannot be deleted');
@@ -391,7 +423,7 @@ export class Db {
           c.readTime ?? null,
           c.progress ?? null,
           c.timeSpent ?? 0,
-          c.updatedTime ?? now,
+          c.updatedTime ?? null,
         );
         added++;
         continue;
@@ -461,16 +493,17 @@ export class Db {
     );
   }
   /** Called when a chapter is opened and as the reader scrolls. */
-  saveProgress(id: number, progress: number) {
+  saveProgress(id: number, progress: number, markReadAt = 97) {
     const now = new Date().toISOString();
     const p = Math.max(0, Math.min(100, Math.round(progress)));
     this.run(
       `UPDATE Chapter SET progress = MAX(COALESCE(progress, 0), ?), readTime = ?,
-         unread = CASE WHEN ? >= 97 THEN 0 ELSE unread END
+         unread = CASE WHEN ? >= ? THEN 0 ELSE unread END
        WHERE id = ?`,
       p,
       now,
       p,
+      markReadAt,
       id,
     );
     this.touchNovelsOf([id]);
@@ -483,6 +516,121 @@ export class Db {
         id,
       );
     }
+  }
+
+  // ---------- updates ----------
+  getUpdates(limit = 500): UpdateEntry[] {
+    return this.all(
+      `SELECT c.id AS chapterId, c.name AS chapterName, c.updatedTime, c.unread, c.isDownloaded, c.bookmark,
+              n.id AS novelId, n.name AS novelName, n.pluginId, n.path, n.cover
+       FROM Chapter c JOIN Novel n ON n.id = c.novelId
+       WHERE c.updatedTime IS NOT NULL AND n.inLibrary = 1
+       ORDER BY c.updatedTime DESC, c.id DESC LIMIT ?`,
+      limit,
+    ).map(r => ({
+      ...(r as unknown as UpdateEntry),
+      unread: bool(r.unread),
+      isDownloaded: bool(r.isDownloaded),
+      bookmark: bool(r.bookmark),
+    }));
+  }
+  clearUpdates() {
+    this.run('UPDATE Chapter SET updatedTime = NULL');
+  }
+  chapterIdsUpdatedAt(novelId: number, time: string): number[] {
+    return this.all(
+      'SELECT id FROM Chapter WHERE novelId = ? AND updatedTime = ?',
+      novelId,
+      time,
+    ).map(r => r.id as number);
+  }
+  setNovelUpdated(novelId: number, time: string) {
+    this.run('UPDATE Novel SET lastUpdatedAt = ? WHERE id = ?', time, novelId);
+  }
+
+  // ---------- downloads ----------
+  getDownloads(): DownloadGroup[] {
+    return this.all(
+      `SELECT n.id AS novelId, n.name AS novelName, n.pluginId, n.path, n.cover,
+              COUNT(*) AS chapters, SUM(CASE WHEN c.unread = 0 THEN 1 ELSE 0 END) AS read
+       FROM Chapter c JOIN Novel n ON n.id = c.novelId
+       WHERE c.isDownloaded = 1
+       GROUP BY n.id ORDER BY n.name COLLATE NOCASE`,
+    ) as unknown as DownloadGroup[];
+  }
+  downloadedChapterIds(novelId?: number, readOnly = false): number[] {
+    return this.all(
+      `SELECT id FROM Chapter WHERE isDownloaded = 1
+         ${novelId !== undefined ? 'AND novelId = ?' : ''}
+         ${readOnly ? 'AND unread = 0' : ''}`,
+      ...(novelId !== undefined ? [novelId] : []),
+    ).map(r => r.id as number);
+  }
+
+  // ---------- statistics ----------
+  getStats(): Stats {
+    const one = (sql: string) => (this.get(sql)?.n as number) ?? 0;
+    const lib = 'SELECT id FROM Novel WHERE inLibrary = 1';
+    const genres = new Map<string, number>();
+    for (const r of this.all(
+      'SELECT genres FROM Novel WHERE inLibrary = 1 AND genres IS NOT NULL',
+    )) {
+      for (const g of String(r.genres).split(/s*,s*/)) {
+        if (g) genres.set(g, (genres.get(g) ?? 0) + 1);
+      }
+    }
+    return {
+      novels: one('SELECT COUNT(*) AS n FROM Novel WHERE inLibrary = 1'),
+      chaptersTotal: one(
+        `SELECT COUNT(*) AS n FROM Chapter WHERE novelId IN (${lib})`,
+      ),
+      chaptersRead: one(
+        `SELECT COUNT(*) AS n FROM Chapter WHERE unread = 0 AND novelId IN (${lib})`,
+      ),
+      chaptersUnread: one(
+        `SELECT COUNT(*) AS n FROM Chapter WHERE unread = 1 AND novelId IN (${lib})`,
+      ),
+      chaptersDownloaded: one(
+        'SELECT COUNT(*) AS n FROM Chapter WHERE isDownloaded = 1',
+      ),
+      sources: one(
+        'SELECT COUNT(DISTINCT pluginId) AS n FROM Novel WHERE inLibrary = 1',
+      ),
+      timeSpent: one('SELECT COALESCE(SUM(timeSpent), 0) AS n FROM Chapter'),
+      statuses: this.all(
+        `SELECT COALESCE(status, 'Unknown') AS name, COUNT(*) AS count FROM Novel
+         WHERE inLibrary = 1 GROUP BY 1 ORDER BY 2 DESC`,
+      ) as never,
+      genres: [...genres]
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 12),
+      bySource: this.all(
+        `SELECT pluginId AS name, COUNT(*) AS count FROM Novel
+         WHERE inLibrary = 1 GROUP BY 1 ORDER BY 2 DESC`,
+      ) as never,
+    };
+  }
+  addReadingTime(chapterId: number, seconds: number) {
+    this.run(
+      'UPDATE Chapter SET timeSpent = COALESCE(timeSpent, 0) + ? WHERE id = ?',
+      Math.round(seconds),
+      chapterId,
+    );
+  }
+
+  // ---------- maintenance ----------
+  /** Deletes novels that aren't in the library; returns them for file cleanup. */
+  deleteNonLibraryNovels(): { id: number; pluginId: string }[] {
+    const rows = this.all(
+      'SELECT id, pluginId FROM Novel WHERE inLibrary = 0',
+    ) as unknown as { id: number; pluginId: string }[];
+    this.run('DELETE FROM Novel WHERE inLibrary = 0');
+    return rows;
+  }
+  reindex() {
+    this.db.exec('REINDEX');
+    this.db.exec('ANALYZE');
   }
 
   getHistory(limit = 100): HistoryEntry[] {

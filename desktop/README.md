@@ -4,6 +4,24 @@ A Windows/desktop companion for [LNReader](https://github.com/lnreader/lnreader)
 It runs the same source plugins (from `lnreader-plugins`), uses the same
 database layout, and reads/writes LNReader's backup `.zip` files.
 
+## What's in it
+
+- The same screens as the phone: Library, Updates, History, Browse and More
+  (Downloaded only, Incognito, Task queue, Downloads, Categories, Statistics).
+- The phone's themes (Default, Midnight Dusk, Lavender, Catppuccin…) in light,
+  dark or pure black, plus the same Material Design icons.
+- A layout you can change: tab bar on the left, right, top or bottom; labels,
+  icons only or expand-on-hover; reorder or hide tabs, pick the start tab,
+  density and interface size (Settings → Layout has presets).
+- Reader: fonts, sizes, colours, scroll or page mode, auto-scroll, read aloud,
+  fullscreen, custom CSS.
+- Keyboard shortcuts for everything (Settings → Keyboard shortcuts), and
+  right-click menus on novels and chapters.
+- Two-way sync with the Android app through your Google Drive (changes arrive
+  within a few seconds while both apps are open).
+
+Theme and reader settings stay on each device; they aren't synced.
+
 ## Run
 
 ```powershell
@@ -38,9 +56,16 @@ src/main/            Electron main process (Node)
   library.ts         fetch novels/chapters through plugins, chapter cache, HTML sanitising
   backup.ts          LNReader backup import/export (format 2)
   plugins/           plugin runtime: loader, @libs/fetch, @libs/storage, webview helpers
+  sync/              Google Drive sync
+  settings.ts        settings.json store
+  tasks.ts           task queue (library updates, downloads)
 src/preload/         exposes window.api to the UI
-src/renderer/        React UI (library, history, browse, novel, reader, settings)
-src/shared/types.ts  the Api contract between UI and main process
+src/renderer/        React UI
+  App.tsx            shell, tab bar, navigation, global shortcuts
+  pages/             one file per screen
+  themes.ts          the phone's Material 3 themes
+  icons.tsx          Material Design Icons (@mdi/js)
+src/shared/          types.ts (the Api contract) and settings.ts (settings + defaults)
 tests/               core.test.ts, run with npm test
 ```
 

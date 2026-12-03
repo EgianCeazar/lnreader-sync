@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { SyncRunResult, SyncStatus } from '@shared/types';
-import { timeAgo } from '../util';
+import { formatDate } from '../state';
 
 export function SyncPanel() {
   const [status, setStatus] = useState<SyncStatus | null>(null);
@@ -60,7 +60,7 @@ export function SyncPanel() {
             {status.syncing
               ? 'syncing…'
               : status.lastSync
-              ? `last synced ${timeAgo(status.lastSync)}`
+              ? `last synced ${formatDate(status.lastSync, 'relative')}`
               : 'not synced yet'}
             {status.pending ? ` · ${status.pending} change(s) waiting` : ''}
           </p>

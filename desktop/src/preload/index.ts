@@ -43,6 +43,29 @@ const methods = [
   'connectGoogle',
   'dismissSyncPrompt',
   'syncSoon',
+  'updateLibrary',
+  'getUpdates',
+  'clearUpdates',
+  'getTasks',
+  'cancelTask',
+  'clearFinishedTasks',
+  'queueDownloads',
+  'getDownloads',
+  'deleteDownloads',
+  'deleteNovelDownloads',
+  'deleteReadDownloads',
+  'renameCategory',
+  'moveCategory',
+  'getSettings',
+  'setSettings',
+  'getStats',
+  'addReadingTime',
+  'clearCachedNovels',
+  'reindexDatabase',
+  'clearWebData',
+  'openDataFolder',
+  'getAppInfo',
+  'openExternal',
 ] as const;
 
 const api: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
@@ -57,11 +80,17 @@ for (const name of methods) {
   };
 }
 
+const subscribe =
+  (channel: string) =>
+  (cb: (payload: unknown) => void): (() => void) => {
+    const listener = (_e: unknown, payload: unknown) => cb(payload);
+    ipcRenderer.on(channel, listener);
+    return () => ipcRenderer.removeListener(channel, listener);
+  };
+
 contextBridge.exposeInMainWorld('api', {
   ...api,
-  onSyncApplied(cb: () => void) {
-    const listener = () => cb();
-    ipcRenderer.on('sync:applied', listener);
-    return () => ipcRenderer.removeListener('sync:applied', listener);
-  },
+  onSyncApplied: subscribe('sync:applied'),
+  onTasksChanged: subscribe('tasks:changed'),
+  onLibraryUpdated: subscribe('library:updated'),
 });

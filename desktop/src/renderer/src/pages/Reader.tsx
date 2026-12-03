@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReaderSettings } from '@shared/settings';
 import type { ChapterContent } from '@shared/types';
 import type { Navigate } from '../App';
-import { loadPrefs, savePrefs, type ReaderPrefs } from '../util';
+import {
+  ReaderSettingsBody,
+  ReaderSettingsTabs,
+  type ReaderTab,
+} from '../readerSettings';
+import { errorText, toast, useSettings, useShortcuts } from '../state';
+import { IconButton } from '../ui';
 
-const THEMES = {
-  dark: { bg: '#16181c', fg: '#d9d6cf' },
-  sepia: { bg: '#f4ecd8', fg: '#3b3226' },
-  light: { bg: '#fafafa', fg: '#1d1d1f' },
-};
+/** Auto-scroll / read-aloud carry on into the next chapter. */
+const CONTINUE_KEY = 'reader:continue';
 
 export function ReaderPage({
   chapterId,
@@ -18,20 +22,48 @@ export function ReaderPage({
   go: Navigate;
   back: () => void;
 }) {
+  const { settings } = useSettings();
+  const r = settings.reader;
   const [content, setContent] = useState<ChapterContent | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [prefs, setPrefs] = useState<ReaderPrefs>(loadPrefs);
-  const [showSettings, setShowSettings] = useState(false);
+  const [panel, setPanel] = useState<ReaderTab | null>(null);
   const [progress, setProgress] = useState(0);
+  const [barsVisible, setBarsVisible] = useState(true);
+  const [autoScroll, setAutoScroll] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [fullscreen, setFullscreen] = useState(!!document.fullscreenElement);
+  const [clock, setClock] = useState(() => new Date());
   const scroller = useRef<HTMLDivElement>(null);
+  const article = useRef<HTMLDivElement>(null);
   const lastSaved = useRef(-1);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     window.api
       .getChapterContent(chapterId)
       .then(setContent)
-      .catch(e => setError(e instanceof Error ? e.message : String(e)));
+      .catch(e => setError(errorText(e)));
   }, [chapterId]);
+
+  const html = useMemo(
+    () => (content ? cleanChapter(content.html, r) : ''),
+    [content, r.hideText, r.removeExtraSpacing], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const currentPercent = () => {
+    const el = scroller.current;
+    // Not laid out (unmounting, hidden, styles not loaded): keep what we had
+    // rather than calling the chapter finished.
+    if (
+      !el ||
+      !el.isConnected ||
+      el.clientHeight === 0 ||
+      getComputedStyle(el).overflowY === 'visible'
+    )
+      return Math.max(0, lastSaved.current);
+    const max = el.scrollHeight - el.clientHeight;
+    return max <= 0 ? 100 : Math.round((el.scrollTop / max) * 100);
+  };
 
   // Once the text is on screen, resume where this chapter was left.
   const resumed = useRef(false);
@@ -43,15 +75,14 @@ export function ReaderPage({
     if (el && p > 0 && p < 97)
       el.scrollTop = (p / 100) * (el.scrollHeight - el.clientHeight);
     lastSaved.current = p;
+    setProgress(currentPercent());
     window.api.saveProgress(chapterId, p);
+    // Keep auto-scroll / read-aloud going from the previous chapter.
+    const carry = sessionStorage.getItem(CONTINUE_KEY);
+    sessionStorage.removeItem(CONTINUE_KEY);
+    if (carry === 'scroll') setAutoScroll(true);
+    if (carry === 'tts') setSpeaking(true);
   }, [content, chapterId]);
-
-  const currentPercent = () => {
-    const el = scroller.current;
-    if (!el) return 0;
-    const max = el.scrollHeight - el.clientHeight;
-    return max <= 0 ? 100 : Math.round((el.scrollTop / max) * 100);
-  };
 
   // Save progress at most every 2 seconds while scrolling, and on leave.
   useEffect(() => {
@@ -74,190 +105,428 @@ export function ReaderPage({
     };
   }, [chapterId, content]);
 
+  // Time tracking: count time while the window is focused and the reader
+  // was used in the last two minutes.
+  useEffect(() => {
+    let lastActivity = Date.now();
+    let seconds = 0;
+    const active = () => (lastActivity = Date.now());
+    const events = ['mousemove', 'keydown', 'wheel', 'mousedown'];
+    events.forEach(e => window.addEventListener(e, active, { passive: true }));
+    const tick = setInterval(() => {
+      if (document.hasFocus() && Date.now() - lastActivity < 120000)
+        seconds += 5;
+      if (seconds >= 60) {
+        window.api.addReadingTime(chapterId, seconds);
+        seconds = 0;
+      }
+    }, 5000);
+    return () => {
+      events.forEach(e => window.removeEventListener(e, active));
+      clearInterval(tick);
+      if (seconds) window.api.addReadingTime(chapterId, seconds);
+    };
+  }, [chapterId]);
+
   const goTo = useCallback(
-    (id: number | null) => {
-      if (id && content)
-        go({ name: 'reader', chapterId: id, novelId: content.chapter.novelId });
+    (id: number | null, carry?: 'scroll' | 'tts') => {
+      if (!id || !content) return;
+      if (carry) sessionStorage.setItem(CONTINUE_KEY, carry);
+      go({ name: 'reader', chapterId: id, novelId: content.chapter.novelId });
     },
     [content, go],
   );
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).tagName === 'INPUT') return;
-      if (e.key === 'ArrowRight' || e.key === 'n')
-        goTo(content?.nextId ?? null);
-      if (e.key === 'ArrowLeft' || e.key === 'p') goTo(content?.prevId ?? null);
-      if (e.key === 'Escape') back();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [content, goTo, back]);
+  const page = useCallback(
+    (dir: 1 | -1) => {
+      const el = scroller.current;
+      if (!el) return;
+      const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+      if (dir === 1 && atEnd && content?.nextId) return goTo(content.nextId);
+      if (dir === -1 && el.scrollTop <= 0 && content?.prevId)
+        return goTo(content.prevId);
+      const step = el.clientHeight - r.fontSize * r.lineHeight * 1.5;
+      el.scrollBy({
+        top: dir * step,
+        behavior:
+          settings.animations && r.pageMode === 'scroll' ? 'smooth' : 'auto',
+      });
+    },
+    [content, goTo, r, settings.animations],
+  );
 
-  const update = (p: Partial<ReaderPrefs>) => {
-    const next = { ...prefs, ...p };
-    setPrefs(next);
-    savePrefs(next);
+  const toggleBookmark = async () => {
+    if (!content) return;
+    await window.api.toggleBookmark(content.chapter.id);
+    setContent({
+      ...content,
+      chapter: { ...content.chapter, bookmark: !content.chapter.bookmark },
+    });
   };
 
-  const theme = THEMES[prefs.theme];
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen();
+  };
+  useEffect(() => {
+    const on = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+
+  useShortcuts(
+    {
+      back,
+      nextChapter: () => goTo(content?.nextId ?? null),
+      prevChapter: () => goTo(content?.prevId ?? null),
+      pageDown: () => page(1),
+      pageUp: () => page(-1),
+      bookmark: toggleBookmark,
+      fullscreen: toggleFullscreen,
+      readerSettings: () => setPanel(p => (p ? null : 'display')),
+      autoScroll: () => setAutoScroll(a => !a),
+      readAloud: () => setSpeaking(s => !s),
+    },
+    e => {
+      // Escape: close the panel first, leave fullscreen (browser does it),
+      // otherwise go back.
+      if (e.key !== 'Escape') return false;
+      if (panel) setPanel(null);
+      else if (!document.fullscreenElement) back();
+      return true;
+    },
+  );
+
+  // Pages mode: the mouse wheel moves one screen.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || r.pageMode !== 'pages') return;
+    let lock = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return;
+      e.preventDefault();
+      if (Date.now() - lock < 250) return;
+      lock = Date.now();
+      page(e.deltaY > 0 ? 1 : -1);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [r.pageMode, page]);
+
+  // Auto-scroll.
+  useEffect(() => {
+    if (!autoScroll) return;
+    let frame = 0;
+    let last = performance.now();
+    let carry = 0;
+    const step = (t: number) => {
+      const el = scroller.current;
+      if (!el) return;
+      carry += ((t - last) / 1000) * r.autoScrollSpeed;
+      last = t;
+      if (carry >= 1) {
+        el.scrollTop += Math.floor(carry);
+        carry -= Math.floor(carry);
+      }
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 1) {
+        if (content?.nextId) goTo(content.nextId, 'scroll');
+        else setAutoScroll(false);
+        return;
+      }
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [autoScroll, r.autoScrollSpeed, content, goTo]);
+
+  // Read aloud, paragraph by paragraph, highlighting the current one.
+  useEffect(() => {
+    if (!speaking || !content || !article.current) return;
+    if (typeof speechSynthesis === 'undefined') {
+      toast('Read aloud is not available on this system', 'error');
+      setSpeaking(false);
+      return;
+    }
+    const blocks = [
+      ...article.current.querySelectorAll<HTMLElement>(
+        'p, h1, h2, h3, h4, li, blockquote',
+      ),
+    ].filter(b => b.innerText.trim());
+    // Start from the first paragraph on screen.
+    const top = scroller.current!.getBoundingClientRect().top;
+    let i = Math.max(
+      0,
+      blocks.findIndex(b => b.getBoundingClientRect().bottom > top + 10),
+    );
+    let stopped = false;
+    const voice = speechSynthesis.getVoices().find(v => v.name === r.ttsVoice);
+    const speakNext = () => {
+      blocks.forEach(b => b.classList.remove('tts-current'));
+      if (stopped) return;
+      if (i >= blocks.length) {
+        if (content.nextId) goTo(content.nextId, 'tts');
+        else setSpeaking(false);
+        return;
+      }
+      const block = blocks[i++];
+      block.classList.add('tts-current');
+      block.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const u = new SpeechSynthesisUtterance(block.innerText);
+      if (voice) u.voice = voice;
+      u.rate = r.ttsRate;
+      u.pitch = r.ttsPitch;
+      u.onend = speakNext;
+      u.onerror = () => !stopped && setSpeaking(false);
+      speechSynthesis.speak(u);
+    };
+    speechSynthesis.cancel();
+    speakNext();
+    return () => {
+      stopped = true;
+      speechSynthesis.cancel();
+      blocks.forEach(b => b.classList.remove('tts-current'));
+    };
+  }, [speaking, content, r.ttsVoice, r.ttsRate, r.ttsPitch, goTo]);
+
+  // Bars: hide after a moment when "hide bars" is on; mouse movement shows them.
+  const poke = useCallback(() => {
+    if (!r.autoHideBars) return;
+    setBarsVisible(true);
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setBarsVisible(false), 2500);
+  }, [r.autoHideBars]);
+  useEffect(() => {
+    if (!r.autoHideBars) {
+      setBarsVisible(true);
+      return;
+    }
+    poke();
+    return () => {
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+    };
+  }, [r.autoHideBars, poke]);
+  const showBars = barsVisible || !!panel;
+
+  useEffect(() => {
+    if (!r.showClock) return;
+    const t = setInterval(() => setClock(new Date()), 15000);
+    return () => clearInterval(t);
+  }, [r.showClock]);
+
+  const onTextClick = (e: React.MouseEvent) => {
+    if (!r.tapToTurn) return;
+    if ((e.target as HTMLElement).closest('a, button, input')) return;
+    if (window.getSelection()?.toString()) return;
+    const w = scroller.current!.clientWidth;
+    const x = e.clientX - scroller.current!.getBoundingClientRect().left;
+    if (x < w / 3) page(-1);
+    else if (x > (w * 2) / 3) page(1);
+    else setBarsVisible(v => !v);
+  };
+
+  const fontFamily = r.font || 'inherit';
+  const style = {
+    '--r-bg': r.bg,
+    '--r-fg': r.fg,
+    '--r-size': r.fontSize + 'px',
+    '--r-line': r.lineHeight,
+    '--r-para': r.paragraphSpacing + 'em',
+    '--r-width': r.width + 'px',
+    '--r-pad': r.padding + 'px',
+    '--r-align': r.textAlign,
+    '--r-font': fontFamily,
+  } as React.CSSProperties;
 
   return (
-    <div className="reader" style={{ background: theme.bg, color: theme.fg }}>
-      <div className="reader-bar">
-        <button className="btn small ghost" onClick={back}>
-          ← Back
-        </button>
-        <span className="reader-title">
-          {content?.chapter.name ?? 'Loading…'}
-        </span>
-        <span className="muted small">{progress}%</span>
-        <button
-          className="btn small ghost"
+    <div
+      className={'reader' + (showBars ? '' : ' bars-hidden')}
+      style={style}
+      onMouseMove={poke}
+    >
+      <div className="reader-bar top">
+        <IconButton icon="back" title="Back (Esc)" onClick={back} />
+        <div className="reader-title">
+          <strong>{content?.chapter.name ?? 'Loading…'}</strong>
+        </div>
+        <IconButton
+          icon="prev"
+          title="Previous chapter"
           disabled={!content?.prevId}
           onClick={() => goTo(content!.prevId)}
-        >
-          ‹ Prev
-        </button>
-        <button
-          className="btn small ghost"
+        />
+        <IconButton
+          icon="next"
+          title="Next chapter"
           disabled={!content?.nextId}
           onClick={() => goTo(content!.nextId)}
-        >
-          Next ›
-        </button>
-        <button
-          className="btn small ghost"
-          onClick={async () => {
-            if (!content) return;
-            await window.api.toggleBookmark(content.chapter.id);
-            setContent({
-              ...content,
-              chapter: {
-                ...content.chapter,
-                bookmark: !content.chapter.bookmark,
-              },
-            });
-          }}
-        >
-          {content?.chapter.bookmark ? '🔖 Bookmarked' : 'Bookmark'}
-        </button>
-        <button
-          className="btn small ghost"
-          onClick={() => setShowSettings(s => !s)}
-        >
-          Aa
-        </button>
+        />
+        <IconButton
+          icon={content?.chapter.bookmark ? 'bookmark' : 'bookmarkOutline'}
+          title={content?.chapter.bookmark ? 'Remove bookmark' : 'Bookmark'}
+          active={content?.chapter.bookmark}
+          onClick={toggleBookmark}
+        />
+        <IconButton
+          icon={speaking ? 'pause' : 'readAloud'}
+          title={speaking ? 'Stop reading aloud' : 'Read aloud'}
+          active={speaking}
+          onClick={() => setSpeaking(s => !s)}
+        />
+        <IconButton
+          icon={autoScroll ? 'pause' : 'play'}
+          title={autoScroll ? 'Stop auto-scroll' : 'Auto-scroll'}
+          active={autoScroll}
+          onClick={() => setAutoScroll(a => !a)}
+        />
+        <IconButton
+          icon={fullscreen ? 'fullscreenExit' : 'fullscreen'}
+          title="Fullscreen"
+          onClick={toggleFullscreen}
+        />
+        <IconButton
+          icon="textSize"
+          title="Reader settings"
+          active={!!panel}
+          onClick={() => setPanel(p => (p ? null : 'display'))}
+        />
       </div>
-      {showSettings && (
-        <div className="reader-settings">
-          <label>
-            Size{' '}
+
+      <div className="reader-body">
+        <div
+          className="reader-scroll"
+          ref={scroller}
+          onScroll={() => setProgress(currentPercent())}
+          onClick={onTextClick}
+        >
+          {error && (
+            <div className="error-box reader-error">
+              <p>{error}</p>
+              {content === null && (
+                <button className="btn small" onClick={back}>
+                  Go back
+                </button>
+              )}
+            </div>
+          )}
+          {content && (
+            <article className="chapter-text" ref={article}>
+              {content.customCSS && <style>{content.customCSS}</style>}
+              {r.customCSS && <style>{scopeCss(r.customCSS)}</style>}
+              <h2 className="chapter-heading">{content.chapter.name}</h2>
+              <div dangerouslySetInnerHTML={{ __html: html }} />
+              <div className="chapter-nav">
+                <button
+                  className="btn ghost"
+                  disabled={!content.prevId}
+                  onClick={() => goTo(content.prevId)}
+                >
+                  Previous chapter
+                </button>
+                <button
+                  className="btn"
+                  disabled={!content.nextId}
+                  onClick={() => goTo(content.nextId)}
+                >
+                  Next chapter
+                </button>
+              </div>
+            </article>
+          )}
+        </div>
+
+        {panel && (
+          <aside
+            className="reader-panel"
+            onMouseMove={e => e.stopPropagation()}
+          >
+            <div className="reader-panel-head">
+              <strong>Reader settings</strong>
+              <IconButton
+                icon="close"
+                title="Close"
+                onClick={() => setPanel(null)}
+              />
+            </div>
+            <ReaderSettingsTabs tab={panel} onTab={setPanel} />
+            <div className="reader-panel-body">
+              <ReaderSettingsBody tab={panel} />
+            </div>
+          </aside>
+        )}
+      </div>
+
+      {(r.showSeekbar || r.showProgress || r.showClock) && (
+        <div className="reader-bar bottom">
+          {r.showSeekbar && (
             <input
+              className="seekbar"
               type="range"
-              min={14}
-              max={30}
-              value={prefs.fontSize}
-              onChange={e => update({ fontSize: +e.target.value })}
-            />{' '}
-            {prefs.fontSize}px
-          </label>
-          <label>
-            Line height{' '}
-            <input
-              type="range"
-              min={1.2}
-              max={2.4}
-              step={0.1}
-              value={prefs.lineHeight}
-              onChange={e => update({ lineHeight: +e.target.value })}
-            />{' '}
-            {prefs.lineHeight.toFixed(1)}
-          </label>
-          <label>
-            Width{' '}
-            <input
-              type="range"
-              min={500}
-              max={1200}
-              step={20}
-              value={prefs.width}
-              onChange={e => update({ width: +e.target.value })}
-            />{' '}
-            {prefs.width}px
-          </label>
-          <label>
-            Font{' '}
-            <select
-              value={prefs.font}
-              onChange={e => update({ font: e.target.value })}
-            >
-              <option value="Georgia, serif">Serif</option>
-              <option value="'Segoe UI', system-ui, sans-serif">
-                Sans-serif
-              </option>
-              <option value="'Cascadia Mono', Consolas, monospace">
-                Monospace
-              </option>
-            </select>
-          </label>
-          <label>
-            Theme{' '}
-            <select
-              value={prefs.theme}
-              onChange={e =>
-                update({ theme: e.target.value as ReaderPrefs['theme'] })
-              }
-            >
-              <option value="dark">Dark</option>
-              <option value="sepia">Sepia</option>
-              <option value="light">Light</option>
-            </select>
-          </label>
+              min={0}
+              max={100}
+              value={progress}
+              onChange={e => {
+                const el = scroller.current;
+                if (el)
+                  el.scrollTop =
+                    (+e.target.value / 100) *
+                    (el.scrollHeight - el.clientHeight);
+              }}
+              aria-label="Position in chapter"
+            />
+          )}
+          {r.showProgress && <span className="muted small">{progress}%</span>}
+          {r.showClock && (
+            <span className="muted small">
+              {clock.toLocaleTimeString(undefined, {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
+            </span>
+          )}
         </div>
       )}
-      <div
-        className="reader-scroll"
-        ref={scroller}
-        onScroll={() => setProgress(currentPercent())}
-      >
-        {error && (
-          <div className="error-box" style={{ maxWidth: prefs.width }}>
-            <p>{error}</p>
-          </div>
-        )}
-        {content && (
-          <article
-            className="chapter-text"
-            style={{
-              maxWidth: prefs.width,
-              fontSize: prefs.fontSize,
-              lineHeight: prefs.lineHeight,
-              fontFamily: prefs.font,
-            }}
-          >
-            {content.customCSS && <style>{content.customCSS}</style>}
-            <h2>{content.chapter.name}</h2>
-            <div dangerouslySetInnerHTML={{ __html: content.html }} />
-            <div className="chapter-nav">
-              <button
-                className="btn ghost"
-                disabled={!content.prevId}
-                onClick={() => goTo(content.prevId)}
-              >
-                ‹ Previous chapter
-              </button>
-              <button
-                className="btn"
-                disabled={!content.nextId}
-                onClick={() => goTo(content.nextId)}
-              >
-                Next chapter ›
-              </button>
-            </div>
-          </article>
-        )}
-      </div>
     </div>
   );
+}
+
+/** Applies "hide text" and "remove extra spacing" to the chapter HTML. */
+function cleanChapter(html: string, r: ReaderSettings): string {
+  const hide = r.hideText
+    .split('\n')
+    .map(s => s.trim())
+    .filter(Boolean);
+  if (!hide.length && !r.removeExtraSpacing) return html;
+  const doc = new DOMParser().parseFromString(
+    `<div id="root">${html}</div>`,
+    'text/html',
+  );
+  const root = doc.getElementById('root')!;
+  if (hide.length) {
+    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+    for (const node of nodes) {
+      let text = node.data;
+      for (const h of hide) {
+        const re = new RegExp(h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+        text = text.replace(re, '');
+      }
+      if (text !== node.data) node.data = text;
+    }
+  }
+  if (r.removeExtraSpacing || hide.length) {
+    for (const p of [...root.querySelectorAll('p, div, span')]) {
+      if (!p.textContent?.replace(/ /g, '').trim() && !p.querySelector('img'))
+        p.remove();
+    }
+  }
+  if (r.removeExtraSpacing) {
+    for (const br of [...root.querySelectorAll('br + br')]) br.remove();
+  }
+  return root.innerHTML;
+}
+
+/** Keeps the user's CSS inside the chapter text. */
+function scopeCss(css: string): string {
+  return `@scope (.chapter-text) { ${css} }`;
 }

@@ -5,14 +5,21 @@ import { session } from 'electron';
 import protobuf from 'protobufjs';
 
 let userAgent = '';
+let defaultUserAgent = '';
 
 /** A normal Chrome user agent, without Electron's and the app's tokens. */
-export function initUserAgent() {
-  userAgent = session.defaultSession
+export function initUserAgent(custom = '') {
+  defaultUserAgent = session.defaultSession
     .getUserAgent()
     .replace(/\s*(Electron|LNReader[\s-]?Desktop)\/\S+/gi, '');
+  setUserAgent(custom);
+}
+/** Settings → Advanced → User agent; empty restores the default. */
+export function setUserAgent(custom: string) {
+  userAgent = custom.trim() || defaultUserAgent;
   session.defaultSession.setUserAgent(userAgent);
 }
+export const getDefaultUserAgent = () => defaultUserAgent;
 export const getUserAgent = () => userAgent;
 
 type FetchInit = RequestInit & { headers?: Record<string, string> | Headers };

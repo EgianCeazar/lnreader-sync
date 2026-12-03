@@ -40,12 +40,39 @@ export class Library {
   }
 
   async refreshNovel(id: number): Promise<Novel> {
-    const novel = this.db.getNovel(id);
-    if (!novel) throw new Error('Novel not found');
-    return this.fetchNovel(novel.pluginId, novel.path);
+    return (await this.updateNovel(id)).novel;
   }
 
-  private async fetchNovel(pluginId: string, path: string): Promise<Novel> {
+  /** Re-fetches a novel; returns the ids of chapters that are new. */
+  async updateNovel(
+    id: number,
+  ): Promise<{ novel: Novel; newChapterIds: number[] }> {
+    const novel = this.db.getNovel(id);
+    if (!novel) throw new Error('Novel not found');
+    const stamp = new Date().toISOString();
+    const updated = await this.fetchNovel(novel.pluginId, novel.path, stamp);
+    const newChapterIds = this.db.chapterIdsUpdatedAt(id, stamp);
+    if (newChapterIds.length) this.db.setNovelUpdated(id, stamp);
+    return { novel: updated, newChapterIds };
+  }
+
+  /** Removes every downloaded chapter of a novel from disk. */
+  deleteNovelFiles(pluginId: string, novelId: number) {
+    rmSync(this.novelDir(pluginId, novelId), { recursive: true, force: true });
+  }
+
+  /**
+   * Fetches a novel and merges its chapters. With `updateStamp`, chapters
+   * that weren't known before are stamped as updates (Updates screen) -
+   * unless this is the first fetch.
+   */
+  private async fetchNovel(
+    pluginId: string,
+    path: string,
+    updateStamp?: string,
+  ): Promise<Novel> {
+    const known = this.db.findNovel(pluginId, path);
+    const hadChapters = !!known && this.db.getChapters(known.id).length > 0;
     const plugin = this.plugins.get(pluginId);
     const source = await plugin.parseNovel(path);
     let chapters: SourceChapter[] = source.chapters ?? [];
@@ -99,6 +126,7 @@ export class Library {
             scanlator: Array.isArray(c.scanlator)
               ? c.scanlator.join(', ')
               : c.scanlator,
+            updatedTime: hadChapters ? updateStamp ?? null : null,
           };
         }),
       );
