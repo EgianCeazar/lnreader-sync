@@ -130,6 +130,7 @@ describe('floating TTS button position in the reader page', () => {
       readerSettings: state({ tts: { controllerPosition: savedPosition } }),
       hidden: state(true),
       batteryLevel: state(1),
+      readingTime: state(''),
       chapterVersion: state(0),
       adjacentVersion: state(0),
       strings: {},

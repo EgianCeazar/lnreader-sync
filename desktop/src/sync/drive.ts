@@ -8,14 +8,24 @@ const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 
-export class DriveTransport implements SyncTransport {
-  /** getAccessToken must return a valid OAuth access token with DRIVE_SCOPE. */
-  constructor(private getAccessToken: () => Promise<string>) {}
+/** Rough size of HTTP headers per request and response (not measured). */
+const HEADER_BYTES = 500;
 
-  private async request(
-    url: string,
-    init: RequestInit = {},
-  ): Promise<Response> {
+/** Bytes one request sent and received, headers estimated. */
+export type TrafficListener = (sent: number, received: number) => void;
+
+export class DriveTransport implements SyncTransport {
+  /**
+   * getAccessToken must return a valid OAuth access token with DRIVE_SCOPE.
+   * onTraffic, if given, hears the approximate size of every request.
+   */
+  constructor(
+    private getAccessToken: () => Promise<string>,
+    private onTraffic?: TrafficListener,
+  ) {}
+
+  /** Makes a request and returns the response body. */
+  private async request(url: string, init: RequestInit = {}): Promise<string> {
     const token = await this.getAccessToken();
     const res = await fetch(url, {
       ...init,
@@ -24,11 +34,17 @@ export class DriveTransport implements SyncTransport {
         Authorization: `Bearer ${token}`,
       },
     });
+    const body = await res.text().catch(() => '');
+    this.onTraffic?.(
+      HEADER_BYTES +
+        url.length +
+        (typeof init.body === 'string' ? utf8Length(init.body) : 0),
+      HEADER_BYTES + utf8Length(body),
+    );
     if (!res.ok) {
-      const body = await res.text().catch(() => '');
       throw new Error(`Google Drive ${res.status}: ${body.slice(0, 300)}`);
     }
-    return res;
+    return body;
   }
 
   async list(): Promise<RemoteFile[]> {
@@ -42,9 +58,7 @@ export class DriveTransport implements SyncTransport {
         pageSize: '1000',
       });
       if (pageToken) params.set('pageToken', pageToken);
-      const data = (await (
-        await this.request(`${API}/files?${params}`)
-      ).json()) as {
+      const data = JSON.parse(await this.request(`${API}/files?${params}`)) as {
         files: RemoteFile[];
         nextPageToken?: string;
       };
@@ -55,11 +69,9 @@ export class DriveTransport implements SyncTransport {
   }
 
   async read(file: RemoteFile): Promise<string> {
-    return (
-      await this.request(
-        `${API}/files/${encodeURIComponent(file.id)}?alt=media`,
-      )
-    ).text();
+    return this.request(
+      `${API}/files/${encodeURIComponent(file.id)}?alt=media`,
+    );
   }
 
   async write(name: string, content: string): Promise<void> {
@@ -97,13 +109,13 @@ export class DriveTransport implements SyncTransport {
    */
   async hasChanges(ownDevice: string): Promise<boolean> {
     if (!this.changeToken) {
-      const start = (await (
+      const start = JSON.parse(
         await this.request(
           `${API}/changes/startPageToken?${new URLSearchParams({
             spaces: 'appDataFolder',
           })}`,
-        )
-      ).json()) as { startPageToken: string };
+        ),
+      ) as { startPageToken: string };
       this.changeToken = start.startPageToken;
       return true;
     }
@@ -117,9 +129,9 @@ export class DriveTransport implements SyncTransport {
           'nextPageToken, newStartPageToken, changes(removed, file(name))',
         pageSize: '1000',
       });
-      const data = (await (
-        await this.request(`${API}/changes?${params}`)
-      ).json()) as {
+      const data = JSON.parse(
+        await this.request(`${API}/changes?${params}`),
+      ) as {
         nextPageToken?: string;
         newStartPageToken?: string;
         changes: { removed?: boolean; file?: { name: string } }[];
@@ -147,4 +159,23 @@ export class DriveTransport implements SyncTransport {
     for (const f of files) await this.remove(f);
     return files.length;
   }
+}
+
+/** UTF-8 size of a string, without TextEncoder (not in every runtime). */
+function utf8Length(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) {
+      n += 1;
+    } else if (c < 0x800) {
+      n += 2;
+    } else if (c >= 0xd800 && c < 0xdc00) {
+      n += 4;
+      i++;
+    } else {
+      n += 3;
+    }
+  }
+  return n;
 }

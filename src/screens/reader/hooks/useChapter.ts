@@ -25,7 +25,7 @@ import {
   useState,
 } from 'react';
 import { sanitizeChapterText } from '../utils/sanitizeChapterText';
-import { requestSyncSoon } from '@services/sync';
+import { requestSyncSoon, setReaderOpen } from '@services/sync';
 import { downloadAhead } from '@services/download/downloadAhead';
 import { markChapterRequest } from '../utils/readerShell';
 import { parseChapterNumber } from '@utils/parseChapterNumber';
@@ -103,7 +103,7 @@ export default function useChapter(
   // False while a linked novel covers the reader.
   const isFocused = useIsFocused();
 
-  const { onUserInteraction, isTTSReadingRef } = useTimeTracking(
+  const { onUserInteraction, isTTSReadingRef, getSessionMs } = useTimeTracking(
     chapter.id,
     incognitoMode || false,
     inactivityTimeoutMs,
@@ -503,7 +503,13 @@ export default function useChapter(
 
   const markedReadRef = useRef<number | undefined>(undefined);
   // Closing the reader sends the reading position to the other devices.
-  useEffect(() => () => requestSyncSoon(), []);
+  useEffect(() => {
+    setReaderOpen(true);
+    return () => {
+      setReaderOpen(false);
+      requestSyncSoon();
+    };
+  }, []);
 
   const downloadedAheadOfRef = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -733,6 +739,8 @@ export default function useChapter(
       getChapter,
       onUserInteraction,
       isTTSReadingRef,
+      getSessionMs,
+      readingTimerOn: timeTrackingEnabled && !incognitoMode,
     }),
     [
       chapter,
@@ -756,6 +764,9 @@ export default function useChapter(
       getChapter,
       onUserInteraction,
       isTTSReadingRef,
+      getSessionMs,
+      timeTrackingEnabled,
+      incognitoMode,
     ],
   );
 

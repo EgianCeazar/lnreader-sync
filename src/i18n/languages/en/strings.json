@@ -576,6 +576,8 @@
     "incognitoModeDesc": "Pauses reading history"
   },
   "novelScreen": {
+    "timeRead": "Read for %{time}",
+    "timeLeft": "about %{time} left",
     "addToLibaray": "Add to library",
     "chapterFoundOn": "Found %{date}",
     "chapterReadOn": "Read %{date}",
@@ -700,6 +702,7 @@
     "updatedToast": "Updated %{name}"
   },
   "readerScreen": {
+    "readingTimer": "%{session} · %{today} today",
     "bottomSheet": {
       "alignCenter": "Center",
       "alignJustify": "Justify",
@@ -831,7 +834,18 @@
     "showNovels": "Group by novel",
     "showCategories": "Group by category",
     "plugins": "Plugins",
-    "pluginDistribution": "Plugin distribution"
+    "pluginDistribution": "Plugin distribution",
+    "today": "Today",
+    "last7Days": "Last 7 days",
+    "last30Days": "Last 30 days",
+    "streak": "Reading streak",
+    "streakDays": {
+      "one": "%{count} day",
+      "other": "%{count} days"
+    },
+    "bestStreak": "Best: %{days}",
+    "dailyLogSince": "Daily times on this device since %{date}",
+    "dailyLogEmpty": "Daily times are counted on this device from now on"
   },
   "tracking": "Tracking",
   "trackingScreen": {
@@ -897,6 +911,10 @@
     "taskFailed": "Failed: %{error}"
   },
   "time": {
+    "shortHoursMinutes": "%{h}h %{m}m",
+    "shortHours": "%{h}h",
+    "shortMinutes": "%{m}m",
+    "shortSeconds": "%{s}s",
     "seconds": {
       "one": "%{count} second",
       "other": "%{count} seconds"

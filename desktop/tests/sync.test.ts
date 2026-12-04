@@ -293,9 +293,60 @@ async function main() {
       `  ok: D keeps ${ownFiles.length} file(s); a new device and an old one both end at progress ${want}`,
     );
 
-    for (const d of [A, B, C, D, E]) d.db.close();
+    step('Reading time: each device sends its own, the totals add up.');
+    const folder3 = new FolderTransport(join(dir, 'shared3'));
+    const G = device(dir, 'G');
+    const H = device(dir, 'H');
+    const timeOf = (db: Db) => {
+      const novel = db.findNovel('src', '/time')!;
+      const days = db.raw
+        .prepare('SELECT SUM(ms) AS ms FROM ReadingDay WHERE novelId = ?')
+        .get(novel.id) as { ms: number };
+      return `${db
+        .getChapters(novel.id)
+        .map(c => c.timeSpent)
+        .join(',')} day:${days.ms}`;
+    };
+    const gChapters = G.db.getChapters(addNovel(G.db, '/time', 2));
+    const hChapters = H.db.getChapters(addNovel(H.db, '/time', 2));
+    await G.sync.enable();
+    await H.sync.enable();
+    G.db.addReadingTime(gChapters[0].id, 90);
+    await G.sync.recordTime(gChapters[0].id);
+    H.db.addReadingTime(hChapters[0].id, 30);
+    await H.sync.recordTime(hChapters[0].id);
+    H.db.addReadingTime(hChapters[1].id, 60);
+    await H.sync.recordTime(hChapters[1].id);
+    await G.sync.sync(folder3);
+    await H.sync.sync(folder3);
+    await G.sync.sync(folder3);
+    assert.equal(timeOf(G.db), '120,60 day:180000');
+    assert.equal(timeOf(H.db), '120,60 day:180000');
+
+    await tick();
+    G.db.addReadingTime(gChapters[0].id, 10);
+    await G.sync.recordTime(gChapters[0].id);
+    await G.sync.sync(folder3);
+    await H.sync.sync(folder3);
+    assert.equal(timeOf(H.db), '130,60 day:190000', 'no double counting');
+
+    // The one-time catch-up after updating re-reads everything: no change.
+    H.sync.store.setMeta('timeSync', null);
+    G.sync.store.setMeta('timeSync', null);
+    await H.sync.sync(folder3);
+    await G.sync.sync(folder3);
+    await H.sync.sync(folder3);
+    assert.equal(timeOf(G.db), '130,60 day:190000');
+    assert.equal(timeOf(H.db), '130,60 day:190000');
+    console.log('  ok: 90 s + 30 s + 60 s + 10 s add up on both devices');
+
+    for (const d of [A, B, C, D, E, G, H]) d.db.close();
     fDb.close();
     console.log('\n✔ sync checks passed');
+  } catch (e) {
+    // Report the failure itself, not the cleanup error of open databases.
+    console.error('\n✘', e);
+    process.exit(1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

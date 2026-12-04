@@ -25,6 +25,7 @@ export function clearAllTables(testDb: TestDb) {
   sqlite.executeSync('DELETE FROM Chapter');
   sqlite.executeSync('DELETE FROM Novel');
   sqlite.executeSync('DELETE FROM Repository');
+  sqlite.executeSync('DELETE FROM ReadingDay');
   sqlite.executeSync('DELETE FROM Category WHERE id > 2');
 }
 

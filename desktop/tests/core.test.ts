@@ -202,6 +202,10 @@ async function main() {
     plugins3.host.destroy();
 
     console.log('\n✔ all checks passed');
+  } catch (e) {
+    // Report the failure itself, not the cleanup error of open files.
+    console.error('\n✘', e);
+    process.exit(1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

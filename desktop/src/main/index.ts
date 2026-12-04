@@ -663,8 +663,10 @@ app.whenReady().then(() => {
     getStats: async () => db.getStats(),
     async addReadingTime(chapterId, seconds) {
       const s = settings.get();
-      if (s.timeTracking && !s.incognito && seconds > 0 && seconds < 3600)
+      if (s.timeTracking && !s.incognito && seconds > 0 && seconds < 3600) {
         db.addReadingTime(chapterId, seconds);
+        await track(() => synced.recordTime(chapterId), true);
+      }
     },
     async clearCachedNovels() {
       const removed = db.deleteNonLibraryNovels();

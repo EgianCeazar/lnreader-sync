@@ -29,12 +29,37 @@ export interface NovelFields {
   inLibrary?: boolean;
   /** Category names (the default category is "Default"). */
   categories?: string[];
+  /** Milliseconds one device read this novel on one local day (dayField). */
+  [day: `day:${string}`]: number | undefined;
 }
 export interface ChapterFields {
   unread?: boolean;
   progress?: number | null;
   bookmark?: boolean;
   readTime?: string | null;
+  /** Milliseconds one device spent on this chapter (timeField). */
+  [time: `time:${string}`]: number | undefined;
+}
+
+// Reading time is a counter, which last-writer-wins can't merge. So each
+// device publishes only its OWN totals, in fields named after itself that no
+// other device ever writes, and the receiver adds up all devices' totals.
+// Older app versions ignore these fields.
+
+/** Field holding a device's own reading time for a chapter. */
+export const timeField = (device: string) => `time:${device}` as const;
+/** Field holding a device's own reading time for a novel on a local day. */
+export const dayField = (device: string, day: string) =>
+  `day:${device}:${day}` as const;
+/** Splits a time/day field into its device (and day), or null. */
+export function parseTimeField(
+  field: string,
+): { kind: 'time' | 'day'; device: string; day?: string } | null {
+  const t = /^time:([A-Za-z0-9_]+)$/.exec(field);
+  if (t) return { kind: 'time', device: t[1] };
+  const d = /^day:([A-Za-z0-9_]+):(\d{4}-\d{2}-\d{2})$/.exec(field);
+  if (d) return { kind: 'day', device: d[1], day: d[2] };
+  return null;
 }
 
 /** Metadata needed to create the entity on a device that doesn't have it. */

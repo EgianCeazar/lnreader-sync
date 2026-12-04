@@ -7,6 +7,7 @@
 import { open } from '@op-engineering/op-sqlite';
 import { drizzle } from 'drizzle-orm/op-sqlite';
 import { schema } from '@database/schema';
+import { READING_DAY_TABLE } from '@database/readingDay';
 import {
   __resetDbManagerForTests,
   createDbManager,
@@ -85,6 +86,7 @@ const MIGRATION_STATEMENTS = [
 	enabled integer DEFAULT true NOT NULL
 )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS repository_url_unique ON Repository (url)`,
+  READING_DAY_TABLE,
 ];
 
 /**
@@ -93,7 +95,7 @@ const MIGRATION_STATEMENTS = [
  */
 export function createTestDb() {
   // Create in-memory database
-  const sqlite = open({ name: ':memory:' });
+  const sqlite = open({ name: ':memory:', location: ':memory:' });
   // drizzle-orm/op-sqlite expects executeAsync on the client
   (sqlite as any).executeAsync ??= sqlite.execute;
   (sqlite as any).executeRawAsync ??= sqlite.executeRaw;

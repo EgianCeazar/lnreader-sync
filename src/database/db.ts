@@ -21,6 +21,7 @@ import {
 import { useEffect, useReducer } from 'react';
 import { getErrorChainMessages } from '@utils/error';
 import { createSyncTables } from '@services/sync/schema';
+import { createReadingDayTable } from './readingDay';
 
 class MyLogger implements Logger {
   logQuery(_query: string, _params: unknown[]): void {
@@ -354,6 +355,8 @@ const createDbTriggers = (executor: SqlExecutor) => {
 export const runDatabaseBootstrap = (executor: SqlExecutor) => {
   createDbTriggers(executor);
   populateDatabase(executor);
+  // Before the sync tables: their triggers watch ReadingDay.
+  createReadingDayTable(executor);
   createSyncTables(executor);
 };
 

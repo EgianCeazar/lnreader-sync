@@ -339,6 +339,19 @@ const Footer = () => {
       ),
       div(
         {
+          id: 'reader-reading-time',
+          class: () =>
+            `reader-footer-item ${
+              reader.generalSettings.val.showBatteryAndTime &&
+              reader.readingTime.val
+                ? ''
+                : 'd-none'
+            }`,
+        },
+        () => reader.readingTime.val,
+      ),
+      div(
+        {
           id: 'reader-time',
           class: () =>
             `reader-footer-item ${

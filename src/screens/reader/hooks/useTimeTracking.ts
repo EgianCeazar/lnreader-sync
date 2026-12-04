@@ -17,9 +17,11 @@ export default function useTimeTracking(
   const lastUserInteractionRef = useRef(Date.now());
   const isTTSReadingRef = useRef(false);
   const focusedRef = useRef(focused);
+  /** Time counted since the reader opened, across chapters. */
+  const sessionMsRef = useRef(0);
 
-  /** Increases the time spent on the current chapter since the last user interaction, as long as it was not too long ago */
-  const flushElapsedTime = useCallback(() => {
+  /** Time since the last user interaction that would count, or 0. */
+  const pendingMs = useCallback(() => {
     // Like time in the background, covered time counts only while TTS reads.
     const enabled =
       turnedOn &&
@@ -29,18 +31,25 @@ export default function useTimeTracking(
       inactivityTimeoutMs !== undefined &&
       Date.now() - lastUserInteractionRef.current > inactivityTimeoutMs;
     if (enabled && (!isInactive || isTTSReadingRef.current)) {
-      const elapsed = Date.now() - lastUserInteractionRef.current;
-      if (elapsed > 0) {
-        increaseTimeSpent(chapterId, elapsed);
-      }
+      return Math.max(0, Date.now() - lastUserInteractionRef.current);
     }
-  }, [
-    chapterId,
-    incognitoMode,
-    inactivityTimeoutMs,
-    turnedOn,
-    increaseTimeSpent,
-  ]);
+    return 0;
+  }, [incognitoMode, inactivityTimeoutMs, turnedOn]);
+
+  /** Increases the time spent on the current chapter since the last user interaction, as long as it was not too long ago */
+  const flushElapsedTime = useCallback(() => {
+    const elapsed = pendingMs();
+    if (elapsed > 0) {
+      sessionMsRef.current += elapsed;
+      increaseTimeSpent(chapterId, elapsed);
+    }
+  }, [chapterId, pendingMs, increaseTimeSpent]);
+
+  /** Reading time of this reader session, including the part not saved yet. */
+  const getSessionMs = useCallback(
+    () => sessionMsRef.current + pendingMs(),
+    [pendingMs],
+  );
 
   const onUserInteraction = useCallback(() => {
     flushElapsedTime();
@@ -91,5 +100,5 @@ export default function useTimeTracking(
       flushElapsedTime();
     };
   }, [chapterId, flushElapsedTime]);
-  return { onUserInteraction, isTTSReadingRef };
+  return { onUserInteraction, isTTSReadingRef, getSessionMs };
 }

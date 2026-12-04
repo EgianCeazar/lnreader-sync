@@ -3,8 +3,11 @@ import type { SQLInputValue } from 'node:sqlite';
 import {
   historicTimestamp,
   mergeRecords,
+  dayField,
   newDeviceId,
+  parseTimeField,
   recordKey,
+  timeField,
   SyncEngine,
   type ChapterFields,
   type ChapterRecord,
@@ -24,7 +27,18 @@ CREATE TABLE IF NOT EXISTS SyncMeta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS SyncCursor (device TEXT PRIMARY KEY, seq INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS SyncClock (key TEXT NOT NULL, field TEXT NOT NULL, ts TEXT NOT NULL, PRIMARY KEY (key, field));
 CREATE TABLE IF NOT EXISTS SyncOutbox (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, record TEXT NOT NULL);
+-- Other devices' shares of reading time (ms), already added into
+-- Chapter.timeSpent (seconds) / ReadingDay.ms. Own time = total minus these.
+CREATE TABLE IF NOT EXISTS SyncRemoteTime (chapterId INTEGER NOT NULL, device TEXT NOT NULL, ms INTEGER NOT NULL, PRIMARY KEY (chapterId, device));
+CREATE TABLE IF NOT EXISTS SyncRemoteDay (day TEXT NOT NULL, novelId INTEGER NOT NULL, device TEXT NOT NULL, ms INTEGER NOT NULL, PRIMARY KEY (day, novelId, device));
 `;
+
+/** Local calendar day, YYYY-MM-DD (as ReadingDay stores it). */
+const localDay = (ms: number) => {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
 
 /** How sync reads and changes installed extensions and repositories. */
 export interface ItemAdapter {
@@ -140,6 +154,7 @@ class DesktopStore implements SyncStore {
       rec.m.name,
       rec.m.cover,
     );
+    await this.applyDays(novel.id, f);
     if (f.inLibrary !== undefined)
       this.db.setInLibraryRaw(novel.id, f.inLibrary);
     if (f.categories !== undefined)
@@ -164,10 +179,113 @@ class DesktopStore implements SyncStore {
       bookmark: f.bookmark,
       readTime: f.readTime,
     });
+    await this.applyTime(ch.id, f);
+  }
+
+  private remoteChapterMs(chapterId: number): number {
+    return (
+      this.q(
+        'SELECT COALESCE(SUM(ms), 0) AS ms FROM SyncRemoteTime WHERE chapterId = ?',
+      ).get(chapterId) as { ms: number }
+    ).ms;
+  }
+
+  /** Other devices' chapter time, added into Chapter.timeSpent (seconds). */
+  private async applyTime(chapterId: number, f: ChapterFields) {
+    const me = await this.getDeviceId();
+    for (const [field, value] of Object.entries(f)) {
+      const parsed = parseTimeField(field);
+      if (parsed?.kind !== 'time' || parsed.device === me) continue;
+      const ms = Math.max(0, Math.round(Number(value) || 0));
+      const before = this.remoteChapterMs(chapterId);
+      this.q(
+        'INSERT OR REPLACE INTO SyncRemoteTime (chapterId, device, ms) VALUES (?, ?, ?)',
+      ).run(chapterId, parsed.device, ms);
+      const after = this.remoteChapterMs(chapterId);
+      // Whole seconds of the others' total, so rounding never adds up.
+      const delta = Math.round(after / 1000) - Math.round(before / 1000);
+      if (delta) {
+        this.q(
+          'UPDATE Chapter SET timeSpent = MAX(0, COALESCE(timeSpent, 0) + ?) WHERE id = ?',
+        ).run(delta, chapterId);
+      }
+    }
+  }
+
+  /** Other devices' daily time for a novel, added into ReadingDay. */
+  private async applyDays(novelId: number, f: NovelFields) {
+    const me = await this.getDeviceId();
+    for (const [field, value] of Object.entries(f)) {
+      const parsed = parseTimeField(field);
+      if (parsed?.kind !== 'day' || parsed.device === me) continue;
+      const ms = Math.max(0, Math.round(Number(value) || 0));
+      const old =
+        (
+          this.q(
+            'SELECT ms FROM SyncRemoteDay WHERE day = ? AND novelId = ? AND device = ?',
+          ).get(parsed.day!, novelId, parsed.device) as
+            | { ms: number }
+            | undefined
+        )?.ms ?? 0;
+      if (ms === old) continue;
+      this.q(
+        'INSERT OR REPLACE INTO SyncRemoteDay (day, novelId, device, ms) VALUES (?, ?, ?, ?)',
+      ).run(parsed.day!, novelId, parsed.device, ms);
+      // Two steps: an upsert's excluded value can't carry a decrease.
+
+      this.q(
+        'INSERT OR IGNORE INTO ReadingDay (day, novelId, ms) VALUES (?, ?, 0)',
+      ).run(parsed.day!, novelId);
+
+      this.q(
+        'UPDATE ReadingDay SET ms = MAX(0, ms + ?) WHERE day = ? AND novelId = ?',
+      ).run(ms - old, parsed.day!, novelId);
+    }
+  }
+
+  /** This device's own reading time for a chapter, in ms. */
+  ownChapterMs(chapterId: number): number {
+    const r = this.q('SELECT timeSpent FROM Chapter WHERE id = ?').get(
+      chapterId,
+    ) as { timeSpent: number | null } | undefined;
+    const remoteSec = Math.round(this.remoteChapterMs(chapterId) / 1000);
+    return Math.max(0, ((r?.timeSpent ?? 0) - remoteSec) * 1000);
+  }
+
+  /** This device's own daily times for a novel, from a day on. */
+  async ownDays(novelId: number, fromDay = '0000-00-00') {
+    const me = await this.getDeviceId();
+    const days = this.q(
+      `SELECT d.day, d.ms - COALESCE((SELECT SUM(ms) FROM SyncRemoteDay r
+         WHERE r.day = d.day AND r.novelId = d.novelId), 0) AS ms
+       FROM ReadingDay d WHERE d.novelId = ? AND d.day >= ?`,
+    ).all(novelId, fromDay) as { day: string; ms: number }[];
+    const values: NovelFields = {};
+    for (const d of days) if (d.ms > 0) values[dayField(me, d.day)] = d.ms;
+    return values;
+  }
+
+  /** Forgets what other devices' files said, so the next sync re-reads them. */
+  rereadOthers() {
+    this.db.raw.exec(
+      "DELETE FROM SyncCursor; DELETE FROM SyncClock WHERE field LIKE 'time:%' OR field LIKE 'day:%';",
+    );
+  }
+
+  chaptersWithTime() {
+    return this.q(
+      'SELECT id FROM Chapter WHERE COALESCE(timeSpent, 0) > 0',
+    ).all() as { id: number }[];
+  }
+
+  novelsWithDays() {
+    return this.q('SELECT DISTINCT novelId AS id FROM ReadingDay').all() as {
+      id: number;
+    }[];
   }
 }
 
-export type ChapterField = keyof ChapterFields;
+export type ChapterField = 'unread' | 'progress' | 'bookmark' | 'readTime';
 
 /** Desktop-facing sync API: record changes, seed, and run syncs. */
 export class DesktopSync {
@@ -264,10 +382,87 @@ export class DesktopSync {
     }
   }
 
+  /**
+   * Records this device's reading time for a chapter and its novel's
+   * recent days (today, and yesterday for reading across midnight).
+   */
+  async recordTime(chapterId: number) {
+    if (!this.enabled) return;
+    const ch = this.db.getChapter(chapterId);
+    if (!ch) return;
+    const novel = this.db.getNovel(ch.novelId)!;
+    const me = await this.store.getDeviceId();
+    const id = { pluginId: novel.pluginId, novelPath: novel.path };
+    await this.engine.recordChapter(
+      { ...id, chapterPath: ch.path },
+      {
+        novelName: novel.name,
+        name: ch.name,
+        page: ch.page,
+        position: ch.position,
+      },
+      { [timeField(me)]: this.store.ownChapterMs(chapterId) },
+    );
+    const days = await this.store.ownDays(
+      novel.id,
+      localDay(Date.now() - 86400000),
+    );
+    if (Object.keys(days).length) {
+      await this.engine.recordNovel(
+        id,
+        { name: novel.name, cover: novel.cover },
+        days,
+      );
+    }
+  }
+
+  /**
+   * Queues all of this device's reading time. Runs when sync is turned on,
+   * and once after the update that added time sync; then it also re-reads
+   * the other devices' files, as an older version may have skipped their
+   * time fields.
+   */
+  async seedTime(rereadOthers = false) {
+    if (rereadOthers) this.store.rereadOthers();
+    const me = await this.store.getDeviceId();
+    for (const { id: chapterId } of this.store.chaptersWithTime()) {
+      const ms = this.store.ownChapterMs(chapterId);
+      const ch = this.db.getChapter(chapterId);
+      if (!ch || ms <= 0) continue;
+      const novel = this.db.getNovel(ch.novelId)!;
+      await this.engine.recordChapter(
+        {
+          pluginId: novel.pluginId,
+          novelPath: novel.path,
+          chapterPath: ch.path,
+        },
+        {
+          novelName: novel.name,
+          name: ch.name,
+          page: ch.page,
+          position: ch.position,
+        },
+        { [timeField(me)]: ms },
+      );
+    }
+    for (const { id: novelId } of this.store.novelsWithDays()) {
+      const novel = this.db.getNovel(novelId);
+      const days = await this.store.ownDays(novelId);
+      if (!novel || !Object.keys(days).length) continue;
+      await this.engine.recordNovel(
+        { pluginId: novel.pluginId, novelPath: novel.path },
+        { name: novel.name, cover: novel.cover },
+        days,
+      );
+    }
+    this.store.setMeta('timeSync', '1');
+  }
+
   async enable() {
     if (!this.enabled) {
       this.store.setMeta('enabled', '1');
       await this.seed();
+      await this.seedTime();
     }
   }
 
@@ -276,6 +471,8 @@ export class DesktopSync {
   }
 
   async sync(transport: SyncTransport, quick = false): Promise<SyncResult> {
+    // First sync after the update that added reading time to sync.
+    if (this.store.getMeta('timeSync') !== '1') await this.seedTime(true);
     const result = quick
       ? await this.engine.quickSync(transport)
       : await this.engine.sync(transport);

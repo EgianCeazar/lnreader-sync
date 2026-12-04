@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LegendList } from '@legendapp/list/react-native';
 
@@ -9,6 +9,11 @@ import { EmptyView, NovelCoverImage } from '@components';
 import { getPlugin } from '@plugins/pluginManager';
 import { getUserAgent } from '@hooks/persisted/useUserAgent';
 import { formatTimeSpent } from './utils';
+import { ReadingSummary } from './ReadingSummary';
+import {
+  getReadingTimeSummary,
+  type ReadingTimeSummary,
+} from '@database/queries/ReadingTimeQueries';
 
 import type { ThemeColors } from '@theme/types';
 import type { LibraryStats } from '@database/types';
@@ -31,6 +36,21 @@ interface TimeTabProps {
 
 export const TimeTab: React.FC<TimeTabProps> = ({ stats, theme }) => {
   const [showingNovels, setShowingNovels] = useState(true);
+  const [summary, setSummary] = useState<ReadingTimeSummary>();
+
+  useEffect(() => {
+    let cancelled = false;
+    getReadingTimeSummary()
+      .then(s => {
+        if (!cancelled) {
+          setSummary(s);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const timeSpentData = useMemo<TimeSpentItem[]>(() => {
     if (showingNovels) {
@@ -113,6 +133,7 @@ export const TimeTab: React.FC<TimeTabProps> = ({ stats, theme }) => {
   const timeListHeader = useCallback(
     () => (
       <>
+        {summary ? <ReadingSummary summary={summary} theme={theme} /> : null}
         <View style={styles.totalTimeContainer}>
           <Text style={[styles.totalTimeNumber, { color: theme.onSurface }]}>
             {formatTimeSpent(stats.totalTimeSpent)}
@@ -148,7 +169,7 @@ export const TimeTab: React.FC<TimeTabProps> = ({ stats, theme }) => {
         </View>
       </>
     ),
-    [stats.totalTimeSpent, theme, showingNovels],
+    [stats.totalTimeSpent, theme, showingNovels, summary],
   );
 
   return (

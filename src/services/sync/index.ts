@@ -3,32 +3,114 @@
 //
 // When sync runs:
 //  * the app comes to the front: quick check (one tiny Drive request)
-//  * every 10 seconds while the app is open: quick check
+//  * every 15 seconds while the app is open: quick check; only every 2
+//    minutes while the reader is open, where news from the PC rarely matters
 //  * a few seconds after a library change, read/unread, bookmark or category
 //    change (found by a local check every 3 s; no network until there is one)
 //  * a few seconds after a chapter is finished or the reader is closed
 //  * reading progress while reading: at most once a minute
 //  * when the app goes to the background
+// With "Wi-Fi only" on, nothing goes over mobile data: changes wait (they are
+// still collected) until the phone is on Wi-Fi, unless you tap Sync now.
 import { Alert, AppState, type AppStateStatus } from 'react-native';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { useEffect, useState } from 'react';
+import { getNetworkStateAsync, NetworkStateType } from 'expo-network';
 import { SyncEngine, type SyncResult } from './engine';
 import { DriveTransport, DRIVE_SCOPE } from './drive';
 import { AndroidStore } from './androidStore';
 
 export { DRIVE_SCOPE as SYNC_DRIVE_SCOPE };
 
-const QUICK_MS = 10 * 1000;
+const QUICK_MS = 15 * 1000;
+const READING_QUICK_MS = 2 * 60 * 1000;
+const TICK_MS = 5 * 1000;
 const LOCAL_MS = 3 * 1000;
 const PROGRESS_MS = 60 * 1000;
 const SOON_MS = 2 * 1000;
 
 export const syncStore = new AndroidStore();
 const engine = new SyncEngine(syncStore, 'LNReader Android');
-const transport = new DriveTransport(async () => {
-  const { accessToken } = await GoogleSignin.getTokens();
-  return accessToken;
-});
+// ---- data used, per calendar month (approximate: headers are estimated) ----
+
+export interface DataUsage {
+  sent: number;
+  received: number;
+  requests: number;
+}
+const EMPTY_USAGE: DataUsage = { sent: 0, received: 0, requests: 0 };
+const monthKey = (d = new Date()) =>
+  `usage:${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+let unsavedUsage: DataUsage = { ...EMPTY_USAGE };
+
+const readUsage = async (key: string): Promise<DataUsage> => {
+  try {
+    const raw = await syncStore.getMeta(key);
+    return raw ? { ...EMPTY_USAGE, ...JSON.parse(raw) } : { ...EMPTY_USAGE };
+  } catch {
+    return { ...EMPTY_USAGE };
+  }
+};
+
+async function saveUsage() {
+  if (!unsavedUsage.requests) return;
+  const add = unsavedUsage;
+  unsavedUsage = { ...EMPTY_USAGE };
+  const key = monthKey();
+  const u = await readUsage(key);
+  await syncStore.setMeta(
+    key,
+    JSON.stringify({
+      sent: u.sent + add.sent,
+      received: u.received + add.received,
+      requests: u.requests + add.requests,
+    }),
+  );
+}
+
+/** Data sync used this month and last month. */
+export async function getSyncDataUsage() {
+  const now = new Date();
+  const last = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  return {
+    thisMonth: await readUsage(monthKey(now)),
+    lastMonth: await readUsage(monthKey(last)),
+  };
+}
+
+const transport = new DriveTransport(
+  async () => {
+    const { accessToken } = await GoogleSignin.getTokens();
+    return accessToken;
+  },
+  (sent, received) => {
+    unsavedUsage.sent += sent;
+    unsavedUsage.received += received;
+    unsavedUsage.requests++;
+  },
+);
+
+// ---- Wi-Fi only ----
+
+export const isSyncWifiOnly = async () =>
+  (await syncStore.getMeta('wifiOnly')) === '1';
+
+export async function setSyncWifiOnly(on: boolean) {
+  await syncStore.setMeta('wifiOnly', on ? '1' : null);
+  notify();
+  if (!on && active) run(false).catch(() => {});
+}
+
+const onWifi = async () => {
+  try {
+    const { type } = await getNetworkStateAsync();
+    return type === NetworkStateType.WIFI || type === NetworkStateType.ETHERNET;
+  } catch {
+    // Unknown: don't hold sync back.
+    return true;
+  }
+};
+let waitingForWifi = false;
 
 export interface SyncStatus {
   enabled: boolean;
@@ -38,6 +120,9 @@ export interface SyncStatus {
   email: string | null;
   /** A sync is running right now. */
   syncing: boolean;
+  wifiOnly: boolean;
+  /** Changes are held back until the phone is on Wi-Fi. */
+  waitingForWifi: boolean;
 }
 
 let lastError: string | null = null;
@@ -67,6 +152,8 @@ export async function getSyncStatus(): Promise<SyncStatus> {
     pending: (await syncStore.outboxSize()) + (await dirtyCount()),
     email: GoogleSignin.getCurrentUser()?.user.email ?? null,
     syncing: running !== null,
+    wifiOnly: await isSyncWifiOnly(),
+    waitingForWifi,
   };
 }
 
@@ -80,7 +167,7 @@ const countDirty = async (where = '') => {
 const dirtyCount = () => countDirty();
 /** Unsent changes that should reach the other devices right away. */
 const urgentDirtyCount = () =>
-  countDirty("WHERE fields NOT IN ('progress', 'readTime')");
+  countDirty("WHERE fields NOT IN ('progress', 'readTime', 'time', 'days')");
 
 let configured = false;
 const configure = () => {
@@ -135,10 +222,37 @@ export async function disableSync() {
 let running: Promise<SyncResult> | null = null;
 let lastSent = 0;
 
-function run(quick: boolean): Promise<SyncResult> {
+/** Set once this app version has queued its reading time for sync. */
+let timeSyncChecked = false;
+
+const SKIPPED: SyncResult = {
+  pulledFiles: 0,
+  appliedFields: 0,
+  pushedRecords: 0,
+  devices: [],
+  skipped: true,
+};
+
+/** force: run even on mobile data with "Wi-Fi only" (the Sync now button). */
+function run(quick: boolean, force = false): Promise<SyncResult> {
   if (!running) {
     running = (async () => {
       try {
+        if (!timeSyncChecked) {
+          // First run after the update that added reading time to sync.
+          if ((await syncStore.getMeta('timeSync')) !== '1') {
+            await syncStore.seedTime(engine, true);
+          }
+          timeSyncChecked = true;
+        }
+        if (!force && (await isSyncWifiOnly()) && !(await onWifi())) {
+          // Collect changes now so they're ready; send them on Wi-Fi.
+          await syncStore.drainDirty(engine);
+          waitingForWifi =
+            (await syncStore.outboxSize()) + (await dirtyCount()) > 0;
+          return SKIPPED;
+        }
+        waitingForWifi = false;
         // Quick checks leave scroll progress for the next full sync, so
         // reading doesn't upload every few seconds.
         if (!quick || (await urgentDirtyCount()) > 0) {
@@ -158,6 +272,7 @@ function run(quick: boolean): Promise<SyncResult> {
         lastError = e instanceof Error ? e.message : String(e);
         throw e;
       } finally {
+        await saveUsage().catch(() => {});
         running = null;
         notify();
       }
@@ -167,7 +282,14 @@ function run(quick: boolean): Promise<SyncResult> {
   return running;
 }
 
-export const syncNow = () => run(false);
+/** The Sync now button: runs even on mobile data with "Wi-Fi only". */
+export const syncNow = () => run(false, true);
+
+let readerOpen = false;
+/** The reader screen opened or closed: it slows down the quick checks. */
+export function setReaderOpen(open: boolean) {
+  readerOpen = open;
+}
 
 let active = false;
 let soonTimer: ReturnType<typeof setTimeout> | null = null;
@@ -189,10 +311,17 @@ let appStateSub: { remove(): void } | null = null;
 function startAutoSync() {
   stopAutoSync();
   active = true;
-  const quick = () => run(true).catch(() => {});
+  let lastQuick = Date.now();
+  const quick = () => {
+    lastQuick = Date.now();
+    run(true).catch(() => {});
+  };
   timer = setInterval(() => {
-    if (AppState.currentState === 'active') quick();
-  }, QUICK_MS);
+    const every = readerOpen ? READING_QUICK_MS : QUICK_MS;
+    if (AppState.currentState === 'active' && Date.now() - lastQuick >= every) {
+      quick();
+    }
+  }, TICK_MS);
   localTimer = setInterval(async () => {
     if (running || AppState.currentState !== 'active') return;
     try {

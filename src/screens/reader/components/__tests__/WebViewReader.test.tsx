@@ -192,6 +192,8 @@ const setContext = (chapter: ChapterInfo, chapterText: string) => {
     prevChapter: undefined,
     onUserInteraction: jest.fn(),
     isTTSReadingRef: { current: false },
+    getSessionMs: () => 0,
+    readingTimerOn: false,
     refetch: jest.fn(),
   };
 };

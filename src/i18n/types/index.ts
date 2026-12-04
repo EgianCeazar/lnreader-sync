@@ -499,6 +499,8 @@ export interface StringMap {
   'moreScreen.downloadQueue': 'string';
   'moreScreen.incognitoMode': 'string';
   'moreScreen.incognitoModeDesc': 'string';
+  'novelScreen.timeRead': 'string';
+  'novelScreen.timeLeft': 'string';
   'novelScreen.addToLibaray': 'string';
   'novelScreen.chapterFoundOn': 'string';
   'novelScreen.chapterReadOn': 'string';
@@ -597,6 +599,7 @@ export interface StringMap {
   'novelScreen.tracking': 'string';
   'novelScreen.unknownStatus': 'string';
   'novelScreen.updatedToast': 'string';
+  'readerScreen.readingTimer': 'string';
   'readerScreen.bottomSheet.alignCenter': 'string';
   'readerScreen.bottomSheet.alignJustify': 'string';
   'readerScreen.bottomSheet.alignLeft': 'string';
@@ -717,6 +720,15 @@ export interface StringMap {
   'statsScreen.showCategories': 'string';
   'statsScreen.plugins': 'string';
   'statsScreen.pluginDistribution': 'string';
+  'statsScreen.today': 'string';
+  'statsScreen.last7Days': 'string';
+  'statsScreen.last30Days': 'string';
+  'statsScreen.streak': 'string';
+  'statsScreen.streakDays.one': 'string';
+  'statsScreen.streakDays.other': 'string';
+  'statsScreen.bestStreak': 'string';
+  'statsScreen.dailyLogSince': 'string';
+  'statsScreen.dailyLogEmpty': 'string';
   'tracking': 'string';
   'trackingScreen.info': 'string';
   'trackingScreen.logOutMessage': 'string';
@@ -766,6 +778,10 @@ export interface StringMap {
   'notifications.taskQueued': 'string';
   'notifications.taskCompleted': 'string';
   'notifications.taskFailed': 'string';
+  'time.shortHoursMinutes': 'string';
+  'time.shortHours': 'string';
+  'time.shortMinutes': 'string';
+  'time.shortSeconds': 'string';
   'time.seconds.one': 'string';
   'time.seconds.other': 'string';
   'time.minutes.one': 'string';

@@ -70,6 +70,13 @@ CREATE TABLE IF NOT EXISTS NovelCategory (
   categoryId INTEGER NOT NULL REFERENCES Category(id) ON DELETE CASCADE,
   UNIQUE(novelId, categoryId)
 );
+-- Reading time per local day and novel (ms), as on the phone; synced.
+CREATE TABLE IF NOT EXISTS ReadingDay (
+  day TEXT NOT NULL,
+  novelId INTEGER NOT NULL,
+  ms INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, novelId)
+);
 CREATE TABLE IF NOT EXISTS Repository (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   url TEXT NOT NULL UNIQUE,
@@ -607,10 +614,18 @@ export class Db {
       ) as never,
     };
   }
+  /** Chapter.timeSpent is in seconds here (the phone uses ms). */
   addReadingTime(chapterId: number, seconds: number) {
     this.run(
       'UPDATE Chapter SET timeSpent = COALESCE(timeSpent, 0) + ? WHERE id = ?',
       Math.round(seconds),
+      chapterId,
+    );
+    this.run(
+      `INSERT INTO ReadingDay (day, novelId, ms)
+       SELECT date('now', 'localtime'), novelId, ? FROM Chapter WHERE id = ?
+       ON CONFLICT (day, novelId) DO UPDATE SET ms = ms + excluded.ms`,
+      Math.round(seconds * 1000),
       chapterId,
     );
   }

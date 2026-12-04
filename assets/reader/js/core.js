@@ -30,6 +30,8 @@ window.reader = new (function () {
   // state
   this.hidden = van.state(true);
   this.batteryLevel = van.state(batteryLevel);
+  /** Reading time text pushed by the app, empty when off. */
+  this.readingTime = van.state('');
   this.readerSettings = van.state(readerSettings);
   this.generalSettings = van.state(chapterGeneralSettings);
   this.scrollBehavior = () =>

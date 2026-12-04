@@ -40,3 +40,19 @@ export function formatTimeSpent(totalMs: number | undefined) {
   }
   return getString('time.seconds', { count: asSeconds });
 }
+
+/** Short form for small spaces: "1h 5m", "12m", "40s". */
+export function formatTimeShort(totalMs: number | undefined) {
+  const totalSeconds = Math.floor(Math.max(0, totalMs ?? 0) / 1000);
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  if (h > 0) {
+    return m > 0
+      ? getString('time.shortHoursMinutes', { h, m })
+      : getString('time.shortHours', { h });
+  }
+  if (m > 0) {
+    return getString('time.shortMinutes', { m });
+  }
+  return getString('time.shortSeconds', { s: totalSeconds });
+}

@@ -18,6 +18,7 @@ import {
 } from './NovelInfoComponents';
 import { Row } from '@components/Common';
 import ReadButton from './ReadButton';
+import NovelReadingTime from './NovelReadingTime';
 import NovelSummary from '../NovelSummary/NovelSummary';
 import NovelScreenButtonGroup from '../NovelScreenButtonGroup/NovelScreenButtonGroup';
 import { getString } from '@i18n/translations';
@@ -303,6 +304,7 @@ const NovelInfoHeader = ({
                     )}`}
                   </Text>
                 )}
+                <NovelReadingTime novelId={novel.id} theme={theme} />
               </View>
               <IconButton
                 icon="filter-variant"

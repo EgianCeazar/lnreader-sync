@@ -19,6 +19,10 @@ export const SYNC_SCHEMA = [
   'CREATE TABLE IF NOT EXISTS SyncOutbox (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, record TEXT NOT NULL)',
   // Novels created by sync that still need a full fetch from their source.
   'CREATE TABLE IF NOT EXISTS SyncStub (novelId INTEGER PRIMARY KEY)',
+  // Other devices' shares of reading time, already added into
+  // Chapter.timeSpent / ReadingDay.ms. Own time = total minus these.
+  'CREATE TABLE IF NOT EXISTS SyncRemoteTime (chapterId INTEGER NOT NULL, device TEXT NOT NULL, ms INTEGER NOT NULL, PRIMARY KEY (chapterId, device))',
+  'CREATE TABLE IF NOT EXISTS SyncRemoteDay (day TEXT NOT NULL, novelId INTEGER NOT NULL, device TEXT NOT NULL, ms INTEGER NOT NULL, PRIMARY KEY (day, novelId, device))',
   // kind: 'c' = chapter (rowId = Chapter.id), 'n' = novel (rowId = Novel.id)
   `CREATE TABLE IF NOT EXISTS SyncDirty (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -87,6 +91,39 @@ export const SYNC_TRIGGERS: [string, string][] = [
       'c',
       'NEW.id',
       'readTime',
+    ),
+  ],
+  [
+    'sync_chapter_time',
+    trigger(
+      'sync_chapter_time',
+      'AFTER UPDATE OF timeSpent ON Chapter',
+      'OLD.timeSpent IS NOT NEW.timeSpent',
+      'c',
+      'NEW.id',
+      'time',
+    ),
+  ],
+  [
+    'sync_day_insert',
+    trigger(
+      'sync_day_insert',
+      'AFTER INSERT ON ReadingDay',
+      '',
+      'n',
+      'NEW.novelId',
+      'days',
+    ),
+  ],
+  [
+    'sync_day_update',
+    trigger(
+      'sync_day_update',
+      'AFTER UPDATE OF ms ON ReadingDay',
+      'OLD.ms IS NOT NEW.ms',
+      'n',
+      'NEW.novelId',
+      'days',
     ),
   ],
   // Chapters inserted with reading state (e.g. by a backup restore).

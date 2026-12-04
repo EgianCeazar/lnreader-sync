@@ -36,6 +36,7 @@ import { useChapterContext } from '../ChapterContext';
 import { ReaderSearchResult } from '../types';
 import { useTtsSession } from '../hooks/useTtsSession';
 import useNovelLinkNavigation from '../hooks/useNovelLinkNavigation';
+import useReadingTimer from '../hooks/useReadingTimer';
 import type { TtsSettings } from '@modules/nitro-tts';
 import { ChapterInfo } from '@database/types';
 import { Dialog } from '@components/Dialog';
@@ -220,8 +221,11 @@ const WebViewReader: React.FC<WebViewReaderProps> = ({
     webViewRef,
     onUserInteraction,
     isTTSReadingRef,
+    getSessionMs,
+    readingTimerOn,
     refetch,
   } = useChapterContext();
+  useReadingTimer(webViewRef, getSessionMs, readingTimerOn);
   const theme = useTheme();
   const openNovelLink = useNovelLinkNavigation(novel);
   // Custom code snippets apply from the next chapter on, like before chapters

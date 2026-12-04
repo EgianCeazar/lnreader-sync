@@ -364,6 +364,13 @@ export const increaseTimeSpent = async (
       })
       .where(eq(chapterSchema.id, chapterId))
       .run();
+    // Also by day, for the daily/weekly statistics.
+    await tx.run(
+      sql`INSERT INTO ReadingDay (day, novelId, ms)
+        SELECT date('now', 'localtime'), novelId, ${timeSpent}
+        FROM Chapter WHERE id = ${chapterId}
+        ON CONFLICT (day, novelId) DO UPDATE SET ms = ms + excluded.ms`,
+    );
   });
 };
 

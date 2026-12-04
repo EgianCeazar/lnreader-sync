@@ -16,6 +16,8 @@ export interface Reader {
   generalSettings: State<ChapterGeneralSettings>;
   readerSettings: State<ChapterReaderSettings>;
   batteryLevel: State<number>;
+  /** Reading time text pushed by the app, empty when off. */
+  readingTime: State<string>;
   /** Bumped whenever the app pushes newly resolved adjacent chapters. */
   adjacentVersion: State<number>;
   /** Bumped whenever a new chapter is swapped into the loaded page. */

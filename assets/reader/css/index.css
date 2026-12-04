@@ -199,6 +199,12 @@ td {
   flex: 1;
 }
 
+#reader-reading-time {
+  flex: 1.6;
+  white-space: nowrap;
+  opacity: 0.8;
+}
+
 .reader-footer-item:first-child {
   text-align: left;
 }
@@ -224,11 +230,7 @@ td {
 mark.lnreader-search-match {
   border-radius: 2px;
   color: inherit;
-  background-color: color-mix(
-    in srgb,
-    var(--theme-tertiary) 55%,
-    transparent
-  );
+  background-color: color-mix(in srgb, var(--theme-tertiary) 55%, transparent);
 }
 
 mark.lnreader-search-match-active {
