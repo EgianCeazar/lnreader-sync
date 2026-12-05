@@ -1,7 +1,7 @@
 {
   "name": "lnreader-desktop",
   "productName": "LNReader Desktop",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Desktop companion for LNReader: same plugins, same library format.",
   "main": "out/main/index.js",
   "license": "MIT",
@@ -12,8 +12,8 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "dist": "npm run lint && electron-vite build && electron-builder --win --publish never",
-    "test": "npm run lint && electron-vite build && vite build -c tests/vite.config.mts && electron tests/out/core.test.cjs && node tests/out/sync.test.cjs",
-    "test:sync": "vite build -c tests/vite.config.mts && node tests/out/sync.test.cjs",
+    "test": "npm run lint && electron-vite build && vite build -c tests/vite.config.mts && electron tests/out/core.test.cjs && node tests/out/sync.test.cjs && node tests/out/backup.test.cjs",
+    "test:sync": "vite build -c tests/vite.config.mts && node tests/out/sync.test.cjs && node tests/out/backup.test.cjs",
     "lint": "oxlint src tests --quiet"
   },
   "build": {

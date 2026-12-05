@@ -56,7 +56,7 @@
       "expo-image"
     ],
     "android": {
-      "versionCode": 4196361,
+      "versionCode": 4196362,
       "package": "com.rajarsheechatterjee.LNReader.sync",
       "adaptiveIcon": {
         "foregroundImage": "./assets/native/ic_launcher_foreground.png",

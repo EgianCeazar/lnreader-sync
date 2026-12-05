@@ -33,6 +33,12 @@ const EMPTY_SECTION_MARKER = '.lnreader-empty-section';
 
 type Json = Record<string, any>;
 
+/** Reading time in a backup, converted to the PC's seconds. */
+export function backupTimeToSeconds(value: unknown, inMs: boolean): number {
+  const n = typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  return Math.max(0, Math.round(inMs ? n / 1000 : n));
+}
+
 const SKIP_ON_IMPORT = new Set([
   'plugins.zip',
   'novel-files.zip',
@@ -56,6 +62,10 @@ export async function importBackup(
     entries[name] ? JSON.parse(strFromU8(entries[name])) : undefined;
 
   const manifest = readJson('Version.json');
+  // Phone backups store ms; PC backups before 0.2.4 stored seconds.
+  const timeInMs =
+    !String(manifest?.appVersion ?? '').startsWith('desktop-') ||
+    manifest?.timeSpentUnit === 'ms';
   if (manifest && manifest.formatVersion > 2) {
     throw new Error(
       `This backup uses format ${manifest.formatVersion}; this app understands up to 2.`,
@@ -130,7 +140,7 @@ export async function importBackup(
             unread: c.unread === undefined ? true : !!c.unread,
             readTime: toIso(c.readTime),
             progress: c.progress,
-            timeSpent: c.timeSpent,
+            timeSpent: backupTimeToSeconds(c.timeSpent, timeInMs),
             updatedTime: c.updatedTime,
           })),
         );
@@ -203,6 +213,9 @@ export function exportBackup(
   zip['Version.json'] = json({
     appVersion: `desktop-${appVersion}`,
     formatVersion: 2,
+    // Chapter.timeSpent below is in ms, as on the phone. PC backups before
+    // 0.2.4 lack this and stored seconds.
+    timeSpentUnit: 'ms',
     sections: {
       library: true,
       settings: false,
@@ -232,6 +245,7 @@ export function exportBackup(
       for (const c of chapterBoolCols) ch[c] = ch[c] === 1;
       ch.isDownloaded = false;
       ch.readTime = toAndroidLocal(ch.readTime as string | null);
+      ch.timeSpent = ((ch.timeSpent as number | null) ?? 0) * 1000;
       return ch;
     });
     novelFolder[`${novel.id}.json`] = json({ chapters, ...novel });
