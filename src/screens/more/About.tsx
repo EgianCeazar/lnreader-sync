@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
 
 import * as Linking from 'expo-linking';
@@ -10,6 +11,15 @@ import { List, SafeAreaView } from '@components';
 import { MoreHeader } from './components/MoreHeader';
 import { AboutScreenProps } from '@navigators/types';
 import Config from '@env';
+import { showToast } from '@utils/showToast';
+import AppUpdateDialog from '@components/AppUpdateChecker/AppUpdateDialog';
+import {
+  type AppRelease,
+  currentAppVersion,
+  fetchLatestRelease,
+  ignoreUpdateVersion,
+  isNewerVersion,
+} from '@components/AppUpdateChecker/useAppUpdateChecker';
 
 /* eslint-disable import/no-named-as-default-member */
 const GIT_HASH = Config.GIT_HASH;
@@ -19,6 +29,28 @@ const BUILD_TYPE = Config.BUILD_TYPE;
 
 const AboutScreen = ({ navigation }: AboutScreenProps) => {
   const theme = useTheme();
+  const [checking, setChecking] = useState(false);
+  const [update, setUpdate] = useState<AppRelease>();
+
+  const checkForUpdates = async () => {
+    if (checking) {
+      return;
+    }
+    setChecking(true);
+    try {
+      const release = await fetchLatestRelease();
+      if (release && isNewerVersion(release.tag_name)) {
+        setUpdate(release);
+      } else {
+        showToast(
+          getString('aboutScreen.upToDate', { version: currentAppVersion }),
+        );
+      }
+    } catch {
+      showToast(getString('aboutScreen.updateCheckFailed'));
+    }
+    setChecking(false);
+  };
 
   function getBuildName() {
     if (!GIT_HASH || !RELEASE_DATE || !BUILD_TYPE) {
@@ -52,10 +84,20 @@ const AboutScreen = ({ navigation }: AboutScreenProps) => {
             }}
           />
           <List.Item
+            title={getString('aboutScreen.checkForUpdates')}
+            description={
+              checking
+                ? getString('aboutScreen.checkingForUpdates')
+                : `LNReader Sync v${currentAppVersion}`
+            }
+            onPress={checkForUpdates}
+            theme={theme}
+          />
+          <List.Item
             title={getString('aboutScreen.whatsNew')}
             onPress={() =>
               Linking.openURL(
-                `https://github.com/lnreader/lnreader/releases/tag/v${version}`,
+                `https://github.com/EgianCeazar/lnreader-sync/releases/tag/v${currentAppVersion}`,
               )
             }
             theme={theme}
@@ -99,6 +141,16 @@ const AboutScreen = ({ navigation }: AboutScreenProps) => {
           />
         </List.Section>
       </ScrollView>
+      {update ? (
+        <AppUpdateDialog
+          release={update}
+          onDismiss={() => setUpdate(undefined)}
+          onIgnore={() => {
+            ignoreUpdateVersion(update.tag_name);
+            setUpdate(undefined);
+          }}
+        />
+      ) : null}
     </SafeAreaView>
   );
 };

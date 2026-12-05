@@ -135,6 +135,20 @@ export interface DownloadGroup {
   read: number;
 }
 
+/** Daily reading time (ms), on all synced devices. */
+export interface ReadingSummary {
+  todayMs: number;
+  last7Ms: number;
+  last30Ms: number;
+  /** One entry per day, oldest first, ending today. */
+  days: { day: string; ms: number }[];
+  /** Days in a row with at least a minute of reading (today may be pending). */
+  streak: number;
+  bestStreak: number;
+  /** First day in the log, or null before anything was logged. */
+  since: string | null;
+}
+
 export interface Stats {
   novels: number;
   chaptersTotal: number;
@@ -142,8 +156,9 @@ export interface Stats {
   chaptersUnread: number;
   chaptersDownloaded: number;
   sources: number;
-  /** Seconds spent in the reader (with time tracking on). */
+  /** Seconds spent in the reader, on all synced devices. */
   timeSpent: number;
+  reading: ReadingSummary;
   statuses: { name: string; count: number }[];
   genres: { name: string; count: number }[];
   bySource: { name: string; count: number }[];

@@ -1749,6 +1749,25 @@ kbd {
 .stat-label {
   color: var(--on-surface-variant);
 }
+.stat-heading {
+  margin: 4px 0 10px;
+}
+.reading-days {
+  margin-bottom: 20px;
+}
+.reading-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 90px;
+  margin-bottom: 8px;
+}
+.reading-chart-bar {
+  flex: 1;
+  background: var(--primary);
+  border-radius: 3px 3px 0 0;
+  min-height: 2px;
+}
 .stat-columns {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));

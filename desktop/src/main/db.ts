@@ -9,12 +9,21 @@ import type {
   HistoryEntry,
   LibraryNovel,
   Novel,
+  ReadingSummary,
   Repository,
   Stats,
   UpdateEntry,
 } from '@shared/types';
 
 export const DEFAULT_CATEGORY_ID = 1;
+/** A day counts towards the reading streak once this much was read (as on the phone). */
+const STREAK_MIN_MS = 60 * 1000;
+
+/** Local calendar day, YYYY-MM-DD (as ReadingDay stores it). */
+export const localDayKey = (d: Date) => {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
 export const DEFAULT_REPOSITORY =
   'https://raw.githubusercontent.com/lnreader/lnreader-plugins/plugins/v3.0.0/.dist/plugins.min.json';
 
@@ -578,7 +587,7 @@ export class Db {
     for (const r of this.all(
       'SELECT genres FROM Novel WHERE inLibrary = 1 AND genres IS NOT NULL',
     )) {
-      for (const g of String(r.genres).split(/s*,s*/)) {
+      for (const g of String(r.genres).split(/\s*,\s*/)) {
         if (g) genres.set(g, (genres.get(g) ?? 0) + 1);
       }
     }
@@ -600,6 +609,7 @@ export class Db {
         'SELECT COUNT(DISTINCT pluginId) AS n FROM Novel WHERE inLibrary = 1',
       ),
       timeSpent: one('SELECT COALESCE(SUM(timeSpent), 0) AS n FROM Chapter'),
+      reading: this.readingSummary(),
       statuses: this.all(
         `SELECT COALESCE(status, 'Unknown') AS name, COUNT(*) AS count FROM Novel
          WHERE inLibrary = 1 GROUP BY 1 ORDER BY 2 DESC`,
@@ -614,6 +624,61 @@ export class Db {
       ) as never,
     };
   }
+  /** Daily reading time from ReadingDay, as the phone's stats show it. */
+  readingSummary(now = new Date()): ReadingSummary {
+    const dayOf = (back: number) =>
+      localDayKey(
+        new Date(now.getFullYear(), now.getMonth(), now.getDate() - back),
+      );
+    const days = Array.from({ length: 30 }, (_, i) => ({
+      day: dayOf(29 - i),
+      ms: 0,
+    }));
+    const byDay = new Map(
+      this.all(
+        'SELECT day, SUM(ms) AS ms FROM ReadingDay WHERE day >= ? GROUP BY day',
+        days[0].day,
+      ).map(r => [r.day as string, Number(r.ms)]),
+    );
+    for (const d of days) d.ms = byDay.get(d.day) ?? 0;
+    const active = this.all(
+      'SELECT day FROM ReadingDay GROUP BY day HAVING SUM(ms) >= ? ORDER BY day',
+      STREAK_MIN_MS,
+    ).map(r => r.day as string);
+    const set = new Set(active);
+    // The streak survives until today ends: count back from yesterday if
+    // nothing was read yet today.
+    let back = set.has(dayOf(0)) ? 0 : 1;
+    let streak = 0;
+    while (set.has(dayOf(back))) {
+      streak++;
+      back++;
+    }
+    let bestStreak = 0;
+    let run = 0;
+    let prev: number | null = null;
+    for (const day of active) {
+      const [y, m, d] = day.split('-').map(Number);
+      const t = new Date(y, m - 1, d).getTime();
+      run =
+        prev !== null && Math.round((t - prev) / 86400000) === 1 ? run + 1 : 1;
+      bestStreak = Math.max(bestStreak, run);
+      prev = t;
+    }
+    const sum = (list: typeof days) => list.reduce((a, d) => a + d.ms, 0);
+    return {
+      todayMs: days[29].ms,
+      last7Ms: sum(days.slice(-7)),
+      last30Ms: sum(days),
+      days,
+      streak,
+      bestStreak,
+      since:
+        (this.get('SELECT MIN(day) AS day FROM ReadingDay')?.day as string) ??
+        null,
+    };
+  }
+
   /** Chapter.timeSpent is in seconds here (the phone uses ms). */
   addReadingTime(chapterId: number, seconds: number) {
     this.run(

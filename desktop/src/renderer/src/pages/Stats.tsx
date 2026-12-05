@@ -11,6 +11,8 @@ export function StatsPage({ back }: { back?: () => void }) {
       {s.error && <p className="error">{s.error}</p>}
       {d && (
         <>
+          <ReadingTime reading={d.reading} totalSeconds={d.timeSpent} />
+          <h3 className="stat-heading">Library</h3>
           <section className="stat-tiles">
             <Tile label="Novels in library" value={d.novels} />
             <Tile label="Chapters read" value={d.chaptersRead} />
@@ -18,10 +20,6 @@ export function StatsPage({ back }: { back?: () => void }) {
             <Tile label="Total chapters" value={d.chaptersTotal} />
             <Tile label="Downloaded" value={d.chaptersDownloaded} />
             <Tile label="Sources" value={d.sources} />
-            <Tile
-              label="Time reading (this PC)"
-              value={duration(d.timeSpent)}
-            />
             <Tile
               label="Read"
               value={
@@ -39,6 +37,46 @@ export function StatsPage({ back }: { back?: () => void }) {
         </>
       )}
     </div>
+  );
+}
+
+function ReadingTime({
+  reading: r,
+  totalSeconds,
+}: {
+  reading: Stats['reading'];
+  totalSeconds: number;
+}) {
+  const max = Math.max(1, ...r.days.map(d => d.ms));
+  return (
+    <>
+      <h3 className="stat-heading">Reading time</h3>
+      <section className="stat-tiles">
+        <Tile label="Today" value={duration(r.todayMs / 1000)} />
+        <Tile label="Last 7 days" value={duration(r.last7Ms / 1000)} />
+        <Tile label="Last 30 days" value={duration(r.last30Ms / 1000)} />
+        <Tile label="All time" value={duration(totalSeconds)} />
+        <Tile label={`Day streak · best ${r.bestStreak}`} value={r.streak} />
+      </section>
+      <section className="stat-bars reading-days">
+        <h3>Last 30 days</h3>
+        <div className="reading-chart">
+          {r.days.map(d => (
+            <span
+              key={d.day}
+              className="reading-chart-bar"
+              title={`${d.day}: ${duration(d.ms / 1000)}`}
+              style={{ height: Math.max(2, (d.ms / max) * 100) + '%' }}
+            />
+          ))}
+        </div>
+        <p className="muted small">
+          {r.since
+            ? `Daily times since ${r.since}. With sync on, times from your phone are included.`
+            : 'Daily times are counted from now on. With sync on, times from your phone are included.'}
+        </p>
+      </section>
+    </>
   );
 }
 

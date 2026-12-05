@@ -76,9 +76,33 @@ const shouldCheckForUpdate = (): boolean => {
   return Date.now() - lastCheckTime >= ONE_DAY_MS;
 };
 
-const isNewerVersion = (versionTag: string): boolean => {
+export const currentAppVersion = `${version}`;
+
+export const isNewerVersion = (versionTag: string): boolean => {
   const normalizedVersion = versionTag.replace(/[^\d.]/, '');
-  return newer(normalizedVersion, `${version}`);
+  return newer(normalizedVersion, currentAppVersion);
+};
+
+/**
+ * The latest published release, or undefined if it has no tag. Throws on
+ * network errors so a manual check can say it failed.
+ */
+export const fetchLatestRelease = async (): Promise<AppRelease | undefined> => {
+  const response = await fetch(LATEST_RELEASE_URL);
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const data = (await response.json()) as GithubRelease;
+  if (!data.tag_name) {
+    return undefined;
+  }
+  const downloadUrl = await getReleaseDownloadUrl(data.assets);
+  MMKVStorage.set(LAST_UPDATE_CHECK_KEY, Date.now());
+  return { tag_name: data.tag_name, body: data.body ?? '', downloadUrl };
+};
+
+export const ignoreUpdateVersion = (versionTag: string) => {
+  MMKVStorage.set(IGNORED_UPDATE_VERSION_KEY, versionTag);
 };
 
 export const useAppUpdateChecker = (): AppUpdate => {
@@ -89,7 +113,7 @@ export const useAppUpdateChecker = (): AppUpdate => {
   );
 
   const ignoreVersion = useCallback((versionTag: string) => {
-    MMKVStorage.set(IGNORED_UPDATE_VERSION_KEY, versionTag);
+    ignoreUpdateVersion(versionTag);
     setIgnoredVersion(versionTag);
   }, []);
 
@@ -100,33 +124,14 @@ export const useAppUpdateChecker = (): AppUpdate => {
     }
 
     try {
-      const response = await fetch(LATEST_RELEASE_URL);
-
-      if (!response.ok) {
-        setChecking(false);
-        return;
+      const release = await fetchLatestRelease();
+      if (release) {
+        setLatestRelease(release);
       }
-
-      const data = (await response.json()) as GithubRelease;
-
-      if (!data.tag_name) {
-        setChecking(false);
-        return;
-      }
-
-      const downloadUrl = await getReleaseDownloadUrl(data.assets);
-
-      MMKVStorage.set(LAST_UPDATE_CHECK_KEY, Date.now());
-      setLatestRelease({
-        tag_name: data.tag_name,
-        body: data.body ?? '',
-        downloadUrl,
-      });
-      setChecking(false);
     } catch {
       // Silently fail in offline mode or on network errors.
-      setChecking(false);
     }
+    setChecking(false);
   }, []);
 
   useEffect(() => {

@@ -1,19 +1,57 @@
 > ## LNReader Sync (this fork)
 >
 > This fork adds **automatic two-way sync** between LNReader on Android and a
-> **Windows PC app** (LNReader Desktop, in [`desktop/`](desktop/)). Library,
-> read chapters, reading progress, bookmarks, categories and installed
-> extensions sync through a hidden app folder in **your own Google Drive**;
-> nothing goes to any other server.
+> **Windows PC app** (LNReader Desktop, in [`desktop/`](desktop/)). Everything
+> syncs through a hidden app folder in **your own Google Drive**; nothing goes
+> to any other server.
 >
-> - **Download:** on the [Releases](../../releases) page: the Android APK (installs
->   next to the official LNReader as "LNReader Sync") and the Windows installer
->   for the PC app.
-> - **Use it:** open the app, tap **Sign in with Google** when asked (or Settings →
->   Backup → Turn on sync on the phone, Settings → Sync & backup on the PC). Use the same
->   Google account on both.
-> - [Privacy policy](PRIVACY.md) · [Build the Android app](BUILD_ANDROID.md) ·
->   [Google Cloud setup (for developers)](GOOGLE_SETUP.md)
+> **Download** the Android APK and the Windows installer from the
+> [latest release](../../releases/latest). The APK installs next to the official
+> LNReader as "LNReader Sync". The PC installer isn't code-signed: if Windows
+> shows "Windows protected your PC", click _More info_ → _Run anyway_.
+>
+> **Turn on sync:** open the app and tap **Sign in with Google** when asked, or
+> go to Settings → Backup → Turn on sync on the phone and Settings → Sync &
+> backup on the PC. Use the same Google account everywhere: any number of
+> phones and PCs can sync together.
+>
+> ### What syncs
+>
+> - Library, categories and installed extensions
+> - Read chapters, reading progress and bookmarks
+> - Reading time, so stats on each device include time read on the others
+>
+> Changes reach your other devices within seconds while the apps are open.
+> Theme and reader settings stay on each device.
+>
+> ### Phone
+>
+> - **Reading stats:** today, last 7 and 30 days, all time, streak and a 30-day
+>   chart (More → Statistics → Reading time), plus time read and time left on
+>   each novel's page
+> - **Reader timer** in the footer: this session and today's total
+> - **Sync controls:** sync status icon in the Library, optional Wi-Fi-only sync,
+>   and a data-used-this-month counter
+> - **Download ahead** while reading, optionally only on Wi-Fi
+> - **Continue reading** from the app icon (long-press)
+> - **Updates:** checks this fork's releases on launch, or right away from
+>   More → About → Check for updates
+>
+> ### PC app
+>
+> - Library, browse, updates, history, downloads and a full reader (page or
+>   scroll mode, read aloud, auto-scroll, custom CSS, keyboard shortcuts)
+> - Same themes and look as the phone, with a customisable layout
+> - **Continue from your phone:** jump to the chapter the phone has reached
+> - **Reading stats**, like on the phone
+> - Extensions run in a sandbox, with alerts for extension updates
+> - Automatic weekly backups (phone-compatible backup format)
+> - **Updates itself** in the background
+>
+> ### More
+>
+> [Privacy policy](PRIVACY.md) · [Build the Android app](BUILD_ANDROID.md) ·
+> [Google Cloud setup (for developers)](GOOGLE_SETUP.md)
 >
 > Not affiliated with the LNReader team. Everything below is the original LNReader README.
 

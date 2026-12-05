@@ -1,5 +1,9 @@
 {
   "aboutScreen": {
+    "checkForUpdates": "Check for updates",
+    "checkingForUpdates": "Checking…",
+    "upToDate": "You're on the latest version (v%{version})",
+    "updateCheckFailed": "Couldn't check for updates. Check your connection and try again.",
     "website": "Website",
     "discord": "Discord",
     "github": "GitHub",
@@ -844,8 +848,8 @@
       "other": "%{count} days"
     },
     "bestStreak": "Best: %{days}",
-    "dailyLogSince": "Daily times on this device since %{date}",
-    "dailyLogEmpty": "Daily times are counted on this device from now on"
+    "dailyLogSince": "Daily times since %{date}. With sync on, times from your other devices are included.",
+    "dailyLogEmpty": "Daily times are counted from now on. With sync on, times from your other devices are included."
   },
   "tracking": "Tracking",
   "trackingScreen": {

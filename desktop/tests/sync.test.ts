@@ -340,6 +340,16 @@ async function main() {
     assert.equal(timeOf(H.db), '130,60 day:190000');
     console.log('  ok: 90 s + 30 s + 60 s + 10 s add up on both devices');
 
+    // The stats page shows the combined daily time on both devices.
+    for (const d of [G, H]) {
+      const r = d.db.readingSummary();
+      assert.deepEqual(
+        [r.todayMs, r.last7Ms, r.last30Ms, r.streak, r.days.length],
+        [190000, 190000, 190000, 1, 30],
+      );
+    }
+    console.log('  ok: stats show 3 min 10 s today on both devices');
+
     for (const d of [A, B, C, D, E, G, H]) d.db.close();
     fDb.close();
     console.log('\n✔ sync checks passed');
