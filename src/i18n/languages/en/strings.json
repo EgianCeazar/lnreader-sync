@@ -403,6 +403,7 @@
     "cancelDownloads": "Cancel downloads",
     "cancelled": "Downloads cancelled.",
     "chapterEmptyOrScrapeError": "Either chapter is empty or the app couldn't scrape it",
+    "downloadResumed": "Resumed download: %{novel}",
     "chapterName": "Chapter: %{name}",
     "completed": "Download completed",
     "storageInfo": "Downloaded chapters are stored in the app's private storage on this device.",

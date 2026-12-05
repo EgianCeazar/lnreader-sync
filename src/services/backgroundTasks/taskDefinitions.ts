@@ -73,6 +73,41 @@ export const getDownloadIndex = (
   return { chapterIds, novelIds };
 };
 
+/**
+ * The chapters a download task still has to fetch. Its progress is the index
+ * of the chapter it is on, so the ones before it are done (or failed, and may
+ * be queued again).
+ */
+export const getRemainingDownloadChapterIds = (
+  task: QueuedBackgroundTask,
+): number[] => {
+  if (task.task.name !== 'DOWNLOAD_CHAPTER') return [];
+  const { chapters } = task.task.data;
+  const progress = task.meta.progress;
+  const start =
+    typeof progress === 'number' && progress > 0
+      ? Math.min(chapters.length, Math.round(progress * chapters.length))
+      : 0;
+  return chapters.slice(start).map(chapter => chapter.chapterId);
+};
+
+/** Chapters that some queued, running or paused download will still fetch. */
+export const getPendingDownloadChapterIds = (tasks: QueuedBackgroundTask[]) =>
+  new Set(tasks.flatMap(getRemainingDownloadChapterIds));
+
+/** Paused downloads that still have any of these chapters to fetch. */
+export const getPausedDownloadsCovering = (
+  tasks: QueuedBackgroundTask[],
+  chapterIds: number[],
+) => {
+  const wanted = new Set(chapterIds);
+  return tasks.filter(
+    task =>
+      task.state === 'paused' &&
+      getRemainingDownloadChapterIds(task).some(id => wanted.has(id)),
+  );
+};
+
 export const getBackgroundTaskQueueName = (task: BackgroundTask) =>
   task.name === 'DOWNLOAD_CHAPTER'
     ? `${BACKGROUND_TASK_QUEUE_PREFIX}:download:${

@@ -16,6 +16,7 @@ jest.mock('@modules/native-background-tasks', () => ({
     getTask: jest.fn(),
     getTasks: jest.fn().mockResolvedValue([]),
     postWarning: jest.fn(),
+    resume: jest.fn().mockResolvedValue(undefined),
     updateProgress: jest.fn().mockResolvedValue(undefined),
   },
 }));
@@ -137,7 +138,13 @@ describe('BackgroundTaskQueue completion notifications', () => {
     mockStoredTasks = [
       {
         id: 'existing-task',
-        task: downloadTask,
+        task: {
+          ...downloadTask,
+          data: {
+            ...downloadTask.data,
+            chapters: [{ chapterId: 6, chapterName: 'Chapter 6' }],
+          },
+        },
         state: 'running',
         meta: {
           name: 'Download: Example Novel',
@@ -290,6 +297,74 @@ describe('BackgroundTaskQueue completion notifications', () => {
         state: 'queued',
       }),
     ]);
+  });
+});
+
+describe('BackgroundTaskQueue repeated downloads', () => {
+  const chapters = (...ids: number[]) =>
+    ids.map(id => ({ chapterId: id, chapterName: `Chapter ${id}` }));
+  const download = (ids: number[]) => ({
+    name: 'DOWNLOAD_CHAPTER' as const,
+    data: {
+      novelName: 'Example Novel',
+      novelId: 42,
+      pluginId: 'source-a',
+      chapters: chapters(...ids),
+    },
+  });
+  /** A download of chapters 1-4, paused on chapter 3. */
+  const paused = {
+    id: 'paused-task',
+    task: download([1, 2, 3, 4]),
+    state: 'paused',
+    meta: { name: 'Download: Example Novel', isRunning: false, progress: 0.5 },
+  };
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+
+  beforeEach(() => {
+    mockStoredTasks = [paused];
+    jest.clearAllMocks();
+  });
+
+  it('does not queue chapters a paused download still has to fetch', async () => {
+    new BackgroundTaskQueue().enqueue(download([3, 4]));
+    await settle();
+
+    expect(NativeBackgroundTasks.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('queues only the chapters no download has left to fetch', async () => {
+    // 1 and 2 are behind the paused task (done or failed); 5 is new.
+    new BackgroundTaskQueue().enqueue(download([1, 2, 3, 4, 5]));
+    await settle();
+
+    expect(NativeBackgroundTasks.enqueue).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(
+      jest.mocked(NativeBackgroundTasks.enqueue).mock.calls[0][1],
+    );
+    expect(
+      payload.data.chapters.map((c: { chapterId: number }) => c.chapterId),
+    ).toEqual([1, 2, 5]);
+  });
+
+  it('resumes a paused download that still has the chapters', async () => {
+    const resumed = await new BackgroundTaskQueue().resumeDownloadsCovering([
+      3, 4, 5,
+    ]);
+
+    expect(NativeBackgroundTasks.resume).toHaveBeenCalledWith('paused-task');
+    expect(resumed.map(item => item.id)).toEqual(['paused-task']);
+  });
+
+  it('leaves a paused download alone when it is past those chapters', async () => {
+    const resumed = await new BackgroundTaskQueue().resumeDownloadsCovering([
+      1, 2,
+    ]);
+
+    expect(NativeBackgroundTasks.resume).not.toHaveBeenCalled();
+    expect(resumed).toEqual([]);
   });
 });
 

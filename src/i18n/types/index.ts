@@ -352,6 +352,7 @@ export interface StringMap {
   'downloadScreen.cancelDownloads': 'string';
   'downloadScreen.cancelled': 'string';
   'downloadScreen.chapterEmptyOrScrapeError': 'string';
+  'downloadScreen.downloadResumed': 'string';
   'downloadScreen.chapterName': 'string';
   'downloadScreen.completed': 'string';
   'downloadScreen.storageInfo': 'string';

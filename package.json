@@ -1,7 +1,7 @@
 {
   "name": "lnreader",
   "version": "2.1.4",
-  "syncVersion": "0.2.6",
+  "syncVersion": "0.2.7",
   "private": true,
   "scripts": {
     "dev:android:release": "pnpm run generate:env:release && npx expo run:android --variant release",

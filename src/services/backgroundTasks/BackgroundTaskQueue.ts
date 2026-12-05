@@ -19,6 +19,8 @@ import {
   fromNativeTaskRecord,
   getDownloadIndex,
   getBackgroundTaskQueueName,
+  getPausedDownloadsCovering,
+  getPendingDownloadChapterIds,
   willTaskWaitInQueue,
 } from './taskDefinitions';
 import { BACKGROUND_TASKS_STORE_KEY } from './constants';
@@ -134,6 +136,26 @@ export class BackgroundTaskQueue {
     await this.refresh();
   }
 
+  /**
+   * Resumes paused downloads that still have any of these chapters to fetch,
+   * so asking to download them again continues the existing task. Returns
+   * the resumed tasks.
+   */
+  async resumeDownloadsCovering(chapterIds: number[]) {
+    const paused = getPausedDownloadsCovering(this.getSnapshot(), chapterIds);
+    const results = await Promise.allSettled(
+      paused.map(task => NativeBackgroundTasks.resume(task.id)),
+    );
+    const resumed = paused.filter(
+      (_, index) => results[index].status === 'fulfilled',
+    );
+    resumed.forEach(task => this.interruptedTasks.delete(task.id));
+    if (resumed.length) {
+      await this.refresh();
+    }
+    return resumed;
+  }
+
   async cancelByType(name: BackgroundTask['name']) {
     const tasks = this.getSnapshot().filter(task => task.task.name === name);
     await Promise.all(tasks.map(task => this.cancel(task.id)));
@@ -232,6 +254,19 @@ export class BackgroundTaskQueue {
       current.some(item => item.task.name === task.name)
     ) {
       return;
+    }
+    if (task.name === 'DOWNLOAD_CHAPTER') {
+      // A chapter another download still has to fetch would be fetched twice.
+      const pending = getPendingDownloadChapterIds(current);
+      const chapters = task.data.chapters.filter(
+        chapter => !pending.has(chapter.chapterId),
+      );
+      if (!chapters.length) {
+        return;
+      }
+      if (chapters.length !== task.data.chapters.length) {
+        task = { ...task, data: { ...task.data, chapters } };
+      }
     }
 
     const pending: QueuedBackgroundTask = {
