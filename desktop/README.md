@@ -31,9 +31,10 @@ npm run build    # production build into out/
 npm start        # run the production build
 npm test         # core checks (database, a real plugin, backup round trip; needs internet)
 npm run dist     # Windows installer into dist/ (electron-builder)
+npm run dist:linux  # AppImage, deb and rpm into dist/ (the rpm needs `rpmbuild`)
 ```
 
-Data lives in `%APPDATA%\lnreader-desktop\`:
+Data lives in `%APPDATA%\lnreader-desktop\` on Windows and `~/.local/share/lnreader-desktop/` on Linux:
 `lnreader.db` (SQLite), `plugins\`, `novels\` (downloaded chapters), `plugin-storage.json`.
 
 ## Moving your library between phone and PC (phase 1)

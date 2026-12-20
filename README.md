@@ -63,9 +63,16 @@ Drive.
 | -------- | -------------------------------------- | ------------------------------------------------------------------------------------- |
 | Android  | `LNReader-Sync-arm64.apk`              | Android 7.0 or higher. Installs **next to** the official LNReader as "LNReader Sync". |
 | Windows  | `LNReader-Desktop-Setup-<version>.exe` | 64-bit Windows. Updates itself after the first install.                               |
+| Linux    | `LNReader-Desktop-<version>.AppImage`  | 64-bit, any distro: `chmod +x` and run. Updates itself.                               |
+| Linux    | `LNReader-Desktop-<version>.deb`       | Debian, Ubuntu, Mint: `sudo apt install ./<file>.deb`. Updates via a new download.    |
+| Linux    | `LNReader-Desktop-<version>.rpm`       | Fedora, openSUSE: `sudo dnf install ./<file>.rpm`. Updates via a new download.        |
 
 The Windows installer isn't code-signed. If Windows shows "Windows protected
 your PC", click **More info** → **Run anyway**.
+
+On Linux, the AppImage needs FUSE 2. If it won't start, install `libfuse2`
+(Debian/Ubuntu) or `fuse2` (Arch), or run it with `--appimage-extract-and-run`.
+The `.deb` and `.rpm` don't need it.
 
 ## Getting started
 

@@ -8,6 +8,11 @@ import type { UpdateState } from '@shared/types';
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 const FIRST_CHECK_MS = 20 * 1000;
 
+// The latest release has no file for this platform yet (e.g. Linux before its
+// packages were attached): that means "nothing to update to", not a failure.
+const noFileForPlatform = (e: unknown) =>
+  (e as { code?: string })?.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND';
+
 export class Updater {
   private state: UpdateState = app.isPackaged
     ? { status: 'idle' }
@@ -22,7 +27,11 @@ export class Updater {
       info: () => {},
       debug: () => {},
       warn: (m: unknown) => console.warn('updater:', m),
-      error: (m: unknown) => console.error('updater:', m),
+      error: (m: unknown) => {
+        // The logger gets text, not the error, so the code can't be checked here.
+        if (!String(m).includes('in the latest release artifacts'))
+          console.error('updater:', m);
+      },
     };
     autoUpdater.on('checking-for-update', () =>
       this.set({ status: 'checking' }),
@@ -38,7 +47,9 @@ export class Updater {
       this.set({ status: 'ready', version: i.version }),
     );
     autoUpdater.on('error', e =>
-      this.set({ status: 'error', error: e?.message ?? String(e) }),
+      noFileForPlatform(e)
+        ? this.set({ status: 'none' })
+        : this.set({ status: 'error', error: e?.message ?? String(e) }),
     );
   }
 
@@ -59,10 +70,14 @@ export class Updater {
     try {
       await autoUpdater.checkForUpdates();
     } catch (e) {
-      this.set({
-        status: 'error',
-        error: e instanceof Error ? e.message : String(e),
-      });
+      this.set(
+        noFileForPlatform(e)
+          ? { status: 'none' }
+          : {
+              status: 'error',
+              error: e instanceof Error ? e.message : String(e),
+            },
+      );
     }
     return this.state;
   }
