@@ -9,6 +9,7 @@ import {
   session,
   shell,
 } from 'electron';
+import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { AppSettings } from '@shared/settings';
@@ -54,6 +55,18 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let mainWindow: BrowserWindow | null = null;
+
+// Linux: app data belongs in XDG data, not ~/.config, and without a space in the name.
+// Must run before anything reads userData (including the single-instance lock).
+if (process.platform === 'linux') {
+  app.setPath(
+    'userData',
+    join(
+      process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'),
+      'lnreader-desktop',
+    ),
+  );
+}
 
 // One copy at a time: two would share the database and sync as one device.
 const gotLock = app.requestSingleInstanceLock();
